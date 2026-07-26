@@ -6,7 +6,9 @@ import {
 
 import Home from "../pages/Home";
 import RequestRental from "../pages/RequestRental";
-
+import Login from "../pages/Login";
+import Register from "../pages/Register";
+import Dashboard from "../pages/Dashboard";
 
 function AppRouter() {
 
@@ -29,7 +31,18 @@ function AppRouter() {
                     path="/solicitud/:id"
                     element={<RequestRental />}
                 />
-
+                <Route
+                    path="/login"
+                    element={<Login />}
+                />
+                <Route
+                    path="/register"
+                    element={<Register/>}
+                />
+                <Route
+                    path="/dashboard"
+                    element={<Dashboard/>}
+                />
             </Routes>
 
         </BrowserRouter>

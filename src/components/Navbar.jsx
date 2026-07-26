@@ -1,4 +1,8 @@
+import {useNavigate} from "react-router-dom";
+
 function Navbar() {
+
+  const navigate = useNavigate();
   return (
     <nav className="bg-white shadow-md">
       <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
@@ -10,7 +14,9 @@ function Navbar() {
 
         {/* Menú */}
         <ul className="flex gap-8 text-gray-700 font-medium">
-          <li className="cursor-pointer hover:text-blue-600 transition-colors">
+          <li 
+          onClick = {() => navigate("/")}
+          className="cursor-pointer hover:text-blue-600 transition-colors">
             Inicio
           </li>
 
@@ -28,7 +34,9 @@ function Navbar() {
         </ul>
 
         {/* Botón */}
-        <button className="bg-blue-600 text-white px-5 py-2 rounded-lg hover:bg-blue-700 transition-colors">
+        <button 
+        onClick={() => navigate("/login")}
+        className="bg-blue-600 text-white px-5 py-2 rounded-lg hover:bg-blue-700 transition-colors">
           Iniciar sesión
         </button>
 
