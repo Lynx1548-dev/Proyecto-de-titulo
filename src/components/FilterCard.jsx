@@ -1,4 +1,19 @@
+import { useState } from "react";
+
 function FilterCard() {
+  const hoy = new Date().toISOString().split("T")[0];
+  const [fechaRetiro, setFechaRetiro] = useState(hoy);
+  const [fechaDevolucion, setFechaDevolucion] = useState(hoy);
+  const cambiarFechaRetiro = (e) => {
+    const nuevaFecha = e.target.value;
+
+    setFechaRetiro(nuevaFecha);
+
+    if (fechaDevolucion < nuevaFecha) {
+      setFechaDevolucion(nuevaFecha);
+    }
+  };
+
   return (
     <section className="max-w-6xl mx-auto ">
       <div className="bg-white rounded-2xl shadow-xl p-8">
@@ -16,6 +31,7 @@ function FilterCard() {
 
             <select className="w-full border rounded-lg p-3">
               <option>Seleccionar</option>
+              <option>Limache</option>
             </select>
           </div>
 
@@ -26,6 +42,9 @@ function FilterCard() {
 
             <input
               type="date"
+              value={fechaRetiro}
+              min={hoy}
+              onChange={cambiarFechaRetiro}
               className="w-full border rounded-lg p-3"
             />
           </div>
@@ -36,8 +55,11 @@ function FilterCard() {
             </label>
 
             <input
-              type="date"
-              className="w-full border rounded-lg p-3"
+                type="date"
+                value={fechaDevolucion}
+                min={fechaRetiro}
+                onChange={(e) => setFechaDevolucion(e.target.value)}
+                className="w-full border rounded-lg p-3"
             />
           </div>
 
@@ -47,7 +69,7 @@ function FilterCard() {
             </label>
 
             <select className="w-full border rounded-lg p-3">
-              <option>Todas</option>
+              <option>Cualquiera</option>
               <option>Automática</option>
               <option>Manual</option>
             </select>
@@ -59,7 +81,7 @@ function FilterCard() {
             </label>
 
             <select className="w-full border rounded-lg p-3">
-              <option>Todos</option>
+              <option>Cualquiera</option>
               <option>SUV</option>
               <option>Sedán</option>
               <option>Hatchback</option>

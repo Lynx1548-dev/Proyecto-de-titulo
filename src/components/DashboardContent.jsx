@@ -3,6 +3,9 @@ import RequestsSection from "../sections/RequestsSection";
 import RentalsSection from "../sections/RentalsSection";
 import EmployeesSection from "../sections/EmployeesSection";
 import ReportsSection from "../sections/ReportsSection";
+import ClientsSection from "../sections/ClientsSection";
+import MaintenanceSection from "../sections/MaintenanceSection";
+
 
 function DashboardContent({ section }) {
 
@@ -16,9 +19,13 @@ function DashboardContent({ section }) {
 
             case "reservas":
                 return <RentalsSection />;
+            case "mantenimiento":
+                return <MaintenanceSection/>;
 
             case "empleados":
                 return <EmployeesSection />;
+            case "clientes":
+                return <ClientsSection />;
 
             case "reportes":
                 return <ReportsSection />;

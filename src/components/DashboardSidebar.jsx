@@ -7,10 +7,12 @@ import {
 } from "lucide-react";
 
 import SidebarItem from "./SidebarItem";
+import LogoutButton from "./LogoutButton";
+
 
 function DashboardSidebar({ role, section, setSection }) {
   return (
-    <aside className="w-72 min-h-screen bg-white shadow-md">
+    <aside className="w-72 min-h-screen bg-white shadow-md flex flex-col">
 
       {/* Perfil */}
       <div className="p-6 border-b">
@@ -36,7 +38,7 @@ function DashboardSidebar({ role, section, setSection }) {
       </div>
 
       {/* Menú */}
-      <nav className="flex flex-col p-4 gap-2">
+      <nav className="flex flex-col p-4 gap-2 flex-1">
 
         <SidebarItem
           icon={<CarFront size={20} />}
@@ -59,6 +61,13 @@ function DashboardSidebar({ role, section, setSection }) {
           onClick={() => setSection("reservas")}
         />
 
+        <SidebarItem
+          icon={<CalendarDays size={20} />}
+          text="Gestionar Mantenciones"
+          active={section === "mantenimiento"}
+          onClick={() => setSection("mantenimiento")}
+        />
+
         {role === "Administrador" && (
           <SidebarItem
             icon={<Users size={20} />}
@@ -67,7 +76,12 @@ function DashboardSidebar({ role, section, setSection }) {
             onClick={() => setSection("empleados")}
           />
         )}
-
+        <SidebarItem
+            icon={<Users size={20} />}
+            text="Gestionar Clientes"
+            active={section === "clientes"}
+            onClick={() => setSection("clientes")}
+          />
         <SidebarItem
           icon={<BarChart3 size={20} />}
           text="Reportes"
@@ -76,7 +90,16 @@ function DashboardSidebar({ role, section, setSection }) {
         />
 
       </nav>
+      
+      <div className="p-4 border-t mt-auto">
 
+          <LogoutButton
+              onLogout={() => {
+                  console.log("Usuario cerró sesión");
+              }}
+          />
+
+      </div>
     </aside>
   );
 }

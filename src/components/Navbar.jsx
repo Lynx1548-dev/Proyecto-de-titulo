@@ -8,30 +8,13 @@ function Navbar() {
       <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
 
         {/* Logo */}
-        <h1 className="text-2xl font-bold text-blue-600">
+        <h1 
+        className="text-2xl font-bold text-blue-600"
+        onClick = {() => navigate("/")}>
           Rentacar
         </h1>
 
-        {/* Menú */}
-        <ul className="flex gap-8 text-gray-700 font-medium">
-          <li 
-          onClick = {() => navigate("/")}
-          className="cursor-pointer hover:text-blue-600 transition-colors">
-            Inicio
-          </li>
-
-          <li className="cursor-pointer hover:text-blue-600 transition-colors">
-            Vehículos
-          </li>
-
-          <li className="cursor-pointer hover:text-blue-600 transition-colors">
-            Nosotros
-          </li>
-
-          <li className="cursor-pointer hover:text-blue-600 transition-colors">
-            Contacto
-          </li>
-        </ul>
+       
 
         {/* Botón */}
         <button 
