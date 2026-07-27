@@ -9,7 +9,8 @@ import RequestRental from "../pages/RequestRental";
 import Login from "../pages/Login";
 import Register from "../pages/Register";
 import Dashboard from "../pages/Dashboard";
-
+import AddVehicle from "../pages/AddVehicle";
+import EditVehicle from "../pages/EditVehicle";
 function AppRouter() {
 
     return (
@@ -42,6 +43,14 @@ function AppRouter() {
                 <Route
                     path="/dashboard"
                     element={<Dashboard/>}
+                />
+                <Route
+                    path="/dashboard/addvehicle"
+                    element = {<AddVehicle/>}
+                />
+                <Route
+                    path="/dashboard/editvehicle/:id"
+                    element = {<EditVehicle/>}
                 />
             </Routes>
 
