@@ -1,12 +1,16 @@
 import { User, Lock, LogIn } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate} from "react-router-dom";
 import { useState } from "react";
 import AlertModal from "../components/AlertModal";
+import Users from "../components/Users";
+
+
 
 function Login() {
 
+  const navigate = useNavigate();
   const [credentials, setCredentials] = useState({
-    usuario: "",
+    correo: "",
     password: "",
   });
 
@@ -30,25 +34,23 @@ function Login() {
   const handleLogin = (e) => {
     e.preventDefault();
 
-    // Simulación de validación
-    if (
-      credentials.usuario !== "admin" ||
-      credentials.password !== "1234"
-    ) {
+    const user = Users.find(
+      (user) =>
+        user.correo === credentials.correo &&
+        user.password === credentials.password
+    );
 
+    if (!user) {
       setAlert({
         open: true,
         title: "Credenciales inválidas",
         description:
-          "El usuario o la contraseña ingresados no son correctos.",
+          "El correo o la contraseña ingresados no son correctos.",
       });
 
       return;
     }
-
-
-    // Más adelante aquí irá la redirección al Dashboard
-    console.log("Login correcto");
+    navigate(`/dashboard/${user.id}`);
 
   };
 
@@ -79,7 +81,7 @@ function Login() {
           <div>
 
             <label className="block mb-2 font-medium">
-              Usuario
+              Correo
             </label>
 
             <div className="flex items-center border rounded-lg px-3">
@@ -91,10 +93,10 @@ function Login() {
 
               <input
                 type="text"
-                name="usuario"
-                value={credentials.usuario}
+                name="correo"
+                value={credentials.correo}
                 onChange={handleChange}
-                placeholder="Ingrese su usuario"
+                placeholder="Ingrese su correo"
                 className="w-full p-3 outline-none"
               />
 

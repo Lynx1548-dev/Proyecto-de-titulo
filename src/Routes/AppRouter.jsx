@@ -41,7 +41,7 @@ function AppRouter() {
                     element={<Register/>}
                 />
                 <Route
-                    path="/dashboard"
+                    path="/dashboard/:id"
                     element={<Dashboard/>}
                 />
                 <Route

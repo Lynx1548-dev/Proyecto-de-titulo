@@ -10,7 +10,8 @@ import SidebarItem from "./SidebarItem";
 import LogoutButton from "./LogoutButton";
 
 
-function DashboardSidebar({ role, section, setSection }) {
+function DashboardSidebar({ user, section, setSection }) {
+  
   return (
     <aside className="w-72 min-h-screen bg-white shadow-md flex flex-col">
 
@@ -20,16 +21,17 @@ function DashboardSidebar({ role, section, setSection }) {
         <div className="flex items-center gap-4">
 
           <div className="w-14 h-14 rounded-lg bg-blue-600 text-white flex items-center justify-center text-xl font-bold">
-            NA
+            {user.nombre.charAt(0)}
+            {user.apellido.charAt(0)}
           </div>
 
           <div>
             <h2 className="font-semibold text-lg">
-              Nicolás Araya
+              {user.nombre}{user.apellido}
             </h2>
 
             <p className="text-gray-500 text-sm">
-              {role}
+              {user?.rol == "Administrador" }
             </p>
           </div>
 
@@ -68,7 +70,7 @@ function DashboardSidebar({ role, section, setSection }) {
           onClick={() => setSection("mantenimiento")}
         />
 
-        {role === "Administrador" && (
+        {user.rol === "Administrador" && (
           <SidebarItem
             icon={<Users size={20} />}
             text="Gestionar Empleados"
