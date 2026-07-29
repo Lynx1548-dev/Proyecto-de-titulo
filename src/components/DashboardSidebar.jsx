@@ -27,7 +27,7 @@ function DashboardSidebar({ user, section, setSection }) {
 
           <div>
             <h2 className="font-semibold text-lg">
-              {user.nombre}{user.apellido}
+              {user.nombre} {user.apellido}
             </h2>
 
             <p className="text-gray-500 text-sm">

@@ -1,9 +1,10 @@
-function CustomerForm() {
+function CustomerForm({titulo, formData, handleChange}) {
+  
   return (
     <div className="bg-white rounded-2xl shadow-lg p-6">
 
       <h2 className="text-2xl font-bold mb-6">
-        Datos del cliente
+        {titulo}
       </h2>
 
       <div className="space-y-5">
@@ -15,6 +16,9 @@ function CustomerForm() {
 
           <input
             type="text"
+            name = "nombre"
+            value = {formData.nombre}
+            onChange = {handleChange}
             placeholder="Ingrese su nombre"
             className="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
@@ -27,6 +31,9 @@ function CustomerForm() {
 
           <input
             type="text"
+            name = "apellido"
+            value = {formData.apellido}
+            onChange = {handleChange}
             placeholder="Ingrese su apellido"
             className="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
@@ -39,6 +46,9 @@ function CustomerForm() {
 
           <input
             type="text"
+            name = "rut"
+            value = {formData.rut}
+            onChange = {handleChange}
             placeholder="12.345.678-9"
             className="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
@@ -51,6 +61,9 @@ function CustomerForm() {
 
           <input
             type="email"
+            name = "correo"
+            value = {formData.correo}
+            onChange = {handleChange}
             placeholder="correo@ejemplo.cl"
             className="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
@@ -63,6 +76,9 @@ function CustomerForm() {
 
           <input
             type="tel"
+            name= "telefono"
+            value = {formData.telefono}
+            onChange = {handleChange}
             placeholder="+56 9 1234 5678"
             className="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
