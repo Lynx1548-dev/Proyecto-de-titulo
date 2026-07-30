@@ -31,7 +31,7 @@ function DashboardSidebar({ user, section, setSection }) {
             </h2>
 
             <p className="text-gray-500 text-sm">
-              {user?.rol == "Administrador" }
+              {user.rol}
             </p>
           </div>
 

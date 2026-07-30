@@ -11,6 +11,9 @@ import Register from "../pages/Register";
 import Dashboard from "../pages/Dashboard";
 import AddVehicle from "../pages/AddVehicle";
 import EditVehicle from "../pages/EditVehicle";
+import ModifyStaff from "../pages/ModifyStaff";
+
+
 function AppRouter() {
 
     return (
@@ -51,6 +54,10 @@ function AppRouter() {
                 <Route
                     path="/dashboard/editvehicle/:id"
                     element = {<EditVehicle/>}
+                />
+                <Route
+                    path="/modificar/:id"
+                    element = {<ModifyStaff/>}
                 />
             </Routes>
 
