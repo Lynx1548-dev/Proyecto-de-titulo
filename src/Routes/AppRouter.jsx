@@ -13,7 +13,6 @@ import AddVehicle from "../pages/AddVehicle";
 import EditVehicle from "../pages/EditVehicle";
 import ModifyStaff from "../pages/ModifyStaff";
 
-
 function AppRouter() {
 
     return (
@@ -48,17 +47,18 @@ function AppRouter() {
                     element={<Dashboard/>}
                 />
                 <Route
-                    path="/dashboard/addvehicle"
+                    path="/dashboard/agregar-vehiculo"
                     element = {<AddVehicle/>}
                 />
                 <Route
-                    path="/dashboard/editvehicle/:id"
+                    path="/dashboard/editar-vehiculo/:id"
                     element = {<EditVehicle/>}
                 />
                 <Route
                     path="/modificar/:id"
                     element = {<ModifyStaff/>}
                 />
+                
             </Routes>
 
         </BrowserRouter>
