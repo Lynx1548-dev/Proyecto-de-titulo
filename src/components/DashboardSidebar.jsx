@@ -3,24 +3,37 @@ import {
   ClipboardList,
   CalendarDays,
   Users,
-  BarChart3,
+  BarChart3,                                                        
 } from "lucide-react";
 
 import SidebarItem from "./SidebarItem";
 import LogoutButton from "./LogoutButton";
 
 
-function DashboardSidebar({ user, section, setSection }) {
-  
+function DashboardSidebar({ user, section, setSection, sidebarOpen }) {
+
   return (
-    <aside className="w-72 min-h-screen bg-white shadow-md flex flex-col">
+    <aside
+        className={`
+            ${sidebarOpen ? "w-72" : "w-0"}
+            min-h-screen
+            bg-white
+            shadow-md
+            flex
+            flex-col
+            overflow-hidden
+            transition-all
+            duration-300
+        `}
+    >
+
 
       {/* Perfil */}
-      <div className="p-6 border-b">
+      <div className="p-6 border-b min-w-[18rem]">
 
         <div className="flex items-center gap-4">
 
-          <div className="w-14 h-14 rounded-lg bg-blue-600 text-white flex items-center justify-center text-xl font-bold">
+          <div className="w-14 h-14 shrink-0 rounded-lg bg-blue-600 text-white flex items-center justify-center text-xl font-bold">
             {user.nombre.charAt(0)}
             {user.apellido.charAt(0)}
           </div>
@@ -40,7 +53,7 @@ function DashboardSidebar({ user, section, setSection }) {
       </div>
 
       {/* Menú */}
-      <nav className="flex flex-col p-4 gap-2 flex-1">
+      <nav className="flex flex-col p-4 gap-2 flex-1 min-w-[18rem]">
 
         <SidebarItem
           icon={<CarFront size={20} />}
@@ -78,12 +91,14 @@ function DashboardSidebar({ user, section, setSection }) {
             onClick={() => setSection("empleados")}
           />
         )}
+
         <SidebarItem
-            icon={<Users size={20} />}
-            text="Gestionar Clientes"
-            active={section === "clientes"}
-            onClick={() => setSection("clientes")}
-          />
+          icon={<Users size={20} />}
+          text="Gestionar Clientes"
+          active={section === "clientes"}
+          onClick={() => setSection("clientes")}
+        />
+
         <SidebarItem
           icon={<BarChart3 size={20} />}
           text="Reportes"
@@ -92,16 +107,18 @@ function DashboardSidebar({ user, section, setSection }) {
         />
 
       </nav>
-      
-      <div className="p-4 border-t mt-auto">
 
-          <LogoutButton
-              onLogout={() => {
-                  console.log("Usuario cerró sesión");
-              }}
-          />
+      {/* Logout */}
+      <div className="p-4 border-t min-w-[18rem]">
+
+        <LogoutButton
+          onLogout={() => {
+            console.log("Usuario cerró sesión");
+          }}
+        />
 
       </div>
+
     </aside>
   );
 }
