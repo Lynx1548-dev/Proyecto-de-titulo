@@ -71,7 +71,7 @@ function DashboardSidebar({ user, section, setSection, sidebarOpen }) {
 
         <SidebarItem
           icon={<CalendarDays size={20} />}
-          text="Gestionar Reservas"
+          text="Gestionar Arriendos"
           active={section === "reservas"}
           onClick={() => setSection("reservas")}
         />

@@ -1,48 +1,54 @@
+import { useParams } from "react-router-dom";
 import SectionsHeader from "../components/SectionsHeader";
 import VehicleForm from "../components/VehicleForm";
+import vehicles from "../components/Vehicles";
 
 function EditVehicle() {
 
-  // Datos de ejemplo.
-  // Más adelante se obtendrán desde Laravel mediante el ID del vehículo.
-  const vehicle = {
-    patente: "ABCD12",
-    categoria: "SUV",
-    marca: "Toyota",
-    modelo: "RAV4",
-    anio: "2024",
-    transmision: "Automática",
-    combustible: "Gasolina",
-    pasajeros: "5",
-    precio: "55000",
-  };
+    const { id } = useParams();
 
-  const handleEditVehicle = (updatedVehicle, image) => {
+    const vehicle = vehicles.find(
+        (vehicle) => vehicle.id === Number(id)
+    );
 
-    console.log("Vehículo actualizado:", updatedVehicle);
-    console.log("Nueva imagen:", image);
+    const handleEditVehicle = (updatedVehicle, image) => {
 
-  };
+        console.log("Vehículo actualizado:", updatedVehicle);
+        console.log("Nueva imagen:", image);
 
-  return (
-    <div className="min-h-screen bg-gray-100 py-8 px-6">
+    };
 
-      <div className="max-w-7xl mx-auto">
+    if (!vehicle) {
+        return (
+            <div className="min-h-screen bg-gray-100 py-8 px-6">
+                <div className="max-w-7xl mx-auto">
+                    <h2 className="text-2xl font-bold text-gray-800">
+                        Vehículo no encontrado
+                    </h2>
+                </div>
+            </div>
+        );
+    }
 
-        <SectionsHeader
-          title="Modificar Vehículo"
-        />
+    return (
+        <div className="min-h-screen bg-gray-100 py-8 px-6">
 
-        <VehicleForm
-          mode="edit"
-          initialData={vehicle}
-          onSubmit={handleEditVehicle}
-        />
+            <div className="max-w-7xl mx-auto">
 
-      </div>
+                <SectionsHeader
+                    title="Modificar Vehículo"
+                />
 
-    </div>
-  );
+                <VehicleForm
+                    mode="edit"
+                    initialData={vehicle}
+                    onSubmit={handleEditVehicle}
+                />
+
+            </div>
+
+        </div>
+    );
 }
 
 export default EditVehicle;

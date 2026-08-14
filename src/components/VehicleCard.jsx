@@ -114,7 +114,7 @@ function VehicleCard({ vehicle, onChangeStatus }) {
 
                     <button
                         className="flex-1 flex items-center justify-center gap-2 bg-blue-500 text-white py-2 rounded-lg hover:bg-blue-600 transition"
-                        onClick={() => navigate("/dashboard/editar-vehiculo/{vehicle.id}")}
+                        onClick={() => navigate(`/dashboard/editar-vehiculo/${vehicle.id}`)}
                     >
                         <Pencil size={18} />
                         Editar
