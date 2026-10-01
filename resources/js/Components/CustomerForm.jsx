@@ -1,93 +1,24 @@
-function CustomerForm({titulo, formData, handleChange}) {
-  
+function CustomerForm({ titulo, formData, handleChange, errors = {}, required = false }) {
+  const fields = [
+    { name: 'nombre', label: 'Nombre', type: 'text', placeholder: 'Ingrese su nombre', maxLength: 150 },
+    { name: 'apellido', label: 'Apellido', type: 'text', placeholder: 'Ingrese su apellido', maxLength: 150 },
+    { name: 'rut', label: 'RUT', type: 'text', placeholder: '12.345.678-9', maxLength: 20 },
+    { name: 'correo', label: 'Correo electrónico', type: 'email', placeholder: 'correo@ejemplo.cl', maxLength: 255 },
+    { name: 'telefono', label: 'Teléfono', type: 'tel', placeholder: '+56 9 1234 5678', maxLength: 30 },
+  ];
   return (
     <div className="bg-white rounded-2xl shadow-lg p-6">
-
-      <h2 className="text-2xl font-bold mb-6">
-        {titulo}
-      </h2>
-
+      <h2 className="text-2xl font-bold mb-6">{titulo}</h2>
       <div className="space-y-5">
-
-        <div>
-          <label className="block font-medium mb-2">
-            Nombre
-          </label>
-
-          <input
-            type="text"
-            name = "nombre"
-            value = {formData.nombre}
-            onChange = {handleChange}
-            placeholder="Ingrese su nombre"
-            className="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-
-        <div>
-          <label className="block font-medium mb-2">
-            Apellido
-          </label>
-
-          <input
-            type="text"
-            name = "apellido"
-            value = {formData.apellido}
-            onChange = {handleChange}
-            placeholder="Ingrese su apellido"
-            className="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-
-        <div>
-          <label className="block font-medium mb-2">
-            RUT
-          </label>
-
-          <input
-            type="text"
-            name = "rut"
-            value = {formData.rut}
-            onChange = {handleChange}
-            placeholder="12.345.678-9"
-            className="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-
-        <div>
-          <label className="block font-medium mb-2">
-            Correo electrónico
-          </label>
-
-          <input
-            type="email"
-            name = "correo"
-            value = {formData.correo}
-            onChange = {handleChange}
-            placeholder="correo@ejemplo.cl"
-            className="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-
-        <div>
-          <label className="block font-medium mb-2">
-            Teléfono
-          </label>
-
-          <input
-            type="tel"
-            name= "telefono"
-            value = {formData.telefono}
-            onChange = {handleChange}
-            placeholder="+56 9 1234 5678"
-            className="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-
+        {fields.map((field) => (
+          <div key={field.name}>
+            <label htmlFor={`contact-${field.name}`} className="block font-medium mb-2">{field.label}</label>
+            <input id={`contact-${field.name}`} type={field.type} name={field.name} value={formData[field.name]} onChange={handleChange} placeholder={field.placeholder} maxLength={field.maxLength} required={required} aria-invalid={!!errors[field.name]} aria-describedby={errors[field.name] ? `error-${field.name}` : undefined} className="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            {errors[field.name] && <p id={`error-${field.name}`} role="alert" className="mt-2 text-sm text-red-600">{errors[field.name]}</p>}
+          </div>
+        ))}
       </div>
-
     </div>
   );
 }
-
 export default CustomerForm;

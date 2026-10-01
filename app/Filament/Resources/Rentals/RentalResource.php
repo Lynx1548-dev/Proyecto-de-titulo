@@ -1,0 +1,89 @@
+<?php
+
+namespace App\Filament\Resources\Rentals;
+
+use App\Filament\Resources\Rentals\Pages\ListRentals;
+use App\Filament\Resources\Rentals\Pages\RentalHistory;
+use App\Filament\Resources\ReservationRequests\ReservationRequestResource;
+use App\Models\Rental;
+use App\Services\RentalWorkflow;
+use BackedEnum;
+use Filament\Actions\Action;
+use Filament\Resources\Resource;
+use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
+
+class RentalResource extends Resource
+{
+    protected static ?string $model = Rental::class;
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedKey;
+
+    protected static ?string $navigationLabel = 'Gestión de arriendos';
+
+    protected static ?string $modelLabel = 'arriendo';
+
+    protected static ?string $pluralModelLabel = 'arriendos';
+
+    protected static bool $isGloballySearchable = false;
+
+    public static function table(Table $table): Table
+    {
+        return $table->columns([
+            TextColumn::make('id')->label('N.º')->sortable(),
+            TextColumn::make('customer.first_name')->label('Nombre')->searchable(),
+            TextColumn::make('customer.last_name')->label('Apellido')->searchable(),
+            TextColumn::make('customer.rut')->label('RUT')->searchable(),
+            TextColumn::make('vehicle.vehicleVersion.vehicleModel.brand.name')->label('Marca')->searchable(),
+            TextColumn::make('vehicle.vehicleVersion.vehicleModel.name')->label('Modelo')->searchable(),
+            TextColumn::make('vehicle.license_plate')->label('Patente')->searchable(),
+            TextColumn::make('start_date')->label('Retiro')->date('d/m/Y')->sortable(),
+            TextColumn::make('end_date')->label('Devolución')->date('d/m/Y')->sortable(),
+            TextColumn::make('agreed_daily_rate')->label('Tarifa diaria')->money('CLP'),
+            TextColumn::make('status')->label('Estado')->badge()->formatStateUsing(fn (Rental $record) => $record->displayStatus())
+                ->color(fn (Rental $record) => $record->isOverdue() ? 'danger' : match ($record->status) {
+                    'active' => 'success', 'reserved' => 'warning', default => 'gray'
+                }),
+            TextColumn::make('returned_at')->label('Finalizado el')->dateTime('d/m/Y H:i')->placeholder('—'),
+        ])->recordActions([
+            Action::make('start')->label('Iniciar arriendo')->color('success')->requiresConfirmation()
+                ->visible(fn (Rental $record) => $record->status === 'reserved' && $record->start_date->toDateString() <= now('America/Santiago')->toDateString() && $record->end_date->toDateString() >= now('America/Santiago')->toDateString())
+                ->action(fn (Rental $record) => ReservationRequestResource::runWorkflow(fn () => app(RentalWorkflow::class)->start($record), 'Arriendo iniciado')),
+            Action::make('complete')->label('Finalizar arriendo')->requiresConfirmation()
+                ->modalDescription('Confirma que el vehículo fue devuelto. El arriendo pasará al historial.')
+                ->visible(fn (Rental $record) => $record->status === 'active')
+                ->action(fn (Rental $record) => ReservationRequestResource::runWorkflow(fn () => app(RentalWorkflow::class)->complete($record), 'Arriendo finalizado')),
+            Action::make('closeReservation')->label('Cerrar reserva sin retiro')->color('danger')->requiresConfirmation()
+                ->modalDescription('La reserva se cerrará como cancelada y pasará al historial.')
+                ->visible(fn (Rental $record) => $record->status === 'reserved' && $record->isOverdue())
+                ->action(fn (Rental $record) => ReservationRequestResource::runWorkflow(fn () => app(RentalWorkflow::class)->closeReservation($record), 'Reserva cerrada')),
+        ])->defaultSort('id', 'desc');
+    }
+
+    public static function canCreate(): bool
+    {
+        return false;
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        return false;
+    }
+
+    public static function canDelete(Model $record): bool
+    {
+        return false;
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return false;
+    }
+
+    public static function getPages(): array
+    {
+        return ['index' => ListRentals::route('/'), 'history' => RentalHistory::route('/history')];
+    }
+}

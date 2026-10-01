@@ -24,11 +24,11 @@ function VehicleSummary({
     <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
 
       {/* Imagen del vehículo */}
-      <img
+      {imagen ? <img
         src={imagen}
         alt={`${marca} ${modelo}`}
         className="w-full h-64 object-cover"
-      />
+      /> : <div className="w-full h-64 bg-gray-100 flex items-center justify-center text-gray-500">Sin fotografía</div>}
 
 
       <div className="p-6">

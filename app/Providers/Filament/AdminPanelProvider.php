@@ -28,6 +28,8 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->login()
+            ->brandname('Rentacar')
+            ->homeUrl(fn (): string => route('home'))
             ->colors([
                 'primary' => Color::Amber,
             ])

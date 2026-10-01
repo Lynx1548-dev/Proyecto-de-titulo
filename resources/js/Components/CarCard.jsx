@@ -9,6 +9,7 @@ import { router } from "@inertiajs/react";
 
 function CarCard({
     id,
+    requestUrl,
     marca,
     modelo,
     tipo,
@@ -25,11 +26,11 @@ function CarCard({
     <div className="bg-white rounded-2xl shadow-lg overflow-hidden hover:shadow-xl transition-shadow duration-300">
 
       {/* Imagen */}
-      <img
+      {imagen ? <img
         src= {imagen}
         alt={`${marca} ${modelo}`}
         className="w-full h-52 object-cover"
-      />
+      /> : <div className="w-full h-52 bg-gray-100 flex items-center justify-center text-gray-500">Sin fotografía</div>}
 
       {/* Contenido */}
       <div className="p-6">
@@ -57,7 +58,7 @@ function CarCard({
 
           <div className="flex items-center gap-3">
             <Users size={18} className="text-blue-600" />
-            <span>{pasajeros}</span>
+            <span>{pasajeros} pasajeros</span>
           </div>
 
           <div className="flex items-center gap-3">
@@ -75,7 +76,7 @@ function CarCard({
           </p>
 
           <h2 className="text-3xl font-bold text-blue-600">
-            ${precio}
+            ${Number(precio).toLocaleString('es-CL')}
           </h2>
 
           <p className="text-gray-500">
@@ -86,7 +87,7 @@ function CarCard({
 
         {/* Botón */}
         <button 
-        onClick={() => router.visit(`/solicitud/${id}`)}
+        onClick={() => router.visit(requestUrl)}
         className="mt-6 w-full flex justify-center items-center gap-2 bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 transition-colors">
 
           Solicitar arriendo

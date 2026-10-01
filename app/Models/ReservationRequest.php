@@ -1,0 +1,24 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class ReservationRequest extends Model
+{
+    protected $fillable = [
+        'vehicle_id', 'contact_first_name', 'contact_last_name', 'contact_rut', 'contact_email',
+        'contact_phone', 'start_date', 'end_date', 'status', 'resolved_by_user_id', 'resolved_at', 'rejection_reason',
+    ];
+
+    protected function casts(): array
+    {
+        return ['start_date' => 'date:Y-m-d', 'end_date' => 'date:Y-m-d', 'resolved_at' => 'datetime'];
+    }
+
+    public function vehicle(): BelongsTo
+    {
+        return $this->belongsTo(Vehicle::class);
+    }
+}

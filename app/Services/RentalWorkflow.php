@@ -1,0 +1,84 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Customer;
+use App\Models\Rental;
+use App\Models\ReservationRequest;
+use App\Models\Vehicle;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class RentalWorkflow
+{
+    public function approve(ReservationRequest $request, int $userId): Rental
+    {
+        return DB::transaction(function () use ($request, $userId) {
+            $vehicle = Vehicle::query()->whereKey($request->vehicle_id)->lockForUpdate()->firstOrFail();
+            $request = ReservationRequest::query()->whereKey($request->id)->lockForUpdate()->firstOrFail();
+            $this->ensure($request->status === 'pending', 'Esta solicitud ya fue resuelta.');
+            $today = now('America/Santiago')->toDateString();
+            $this->ensure($request->start_date->toDateString() >= $today, 'La fecha de retiro ya pasó. Rechaza esta solicitud y solicita un nuevo período.');
+            $this->ensure(Vehicle::query()->whereKey($vehicle->id)->availableBetween($request->start_date->toDateString(), $request->end_date->toDateString())->exists(), 'El vehículo ya no está disponible para ese período.');
+            $rut = strtoupper(str_replace(['.', '-', ' '], '', $request->contact_rut));
+            $customer = Customer::query()->whereRaw("UPPER(REPLACE(REPLACE(REPLACE(rut, '.', ''), '-', ''), ' ', '')) = ?", [$rut])->first()
+                ?? Customer::firstOrCreate(['rut' => $rut], ['first_name' => $request->contact_first_name, 'last_name' => $request->contact_last_name,
+                    'email' => $request->contact_email, 'phone' => $request->contact_phone]);
+            $active = $request->start_date->toDateString() === $today;
+            $rental = Rental::create(['reservation_request_id' => $request->id, 'customer_id' => $customer->id,
+                'vehicle_id' => $vehicle->id, 'created_by_user_id' => $userId,
+                'start_date' => $request->start_date->toDateString(), 'end_date' => $request->end_date->toDateString(),
+                'agreed_daily_rate' => $vehicle->daily_rate, 'discount' => 0, 'status' => $active ? 'active' : 'reserved',
+                'delivered_at' => $active ? now() : null]);
+            $request->update(['status' => 'approved', 'resolved_by_user_id' => $userId, 'resolved_at' => now(), 'rejection_reason' => null]);
+
+            return $rental;
+        });
+    }
+
+    public function reject(ReservationRequest $request, int $userId, string $reason): void
+    {
+        DB::transaction(function () use ($request, $userId, $reason) {
+            $request = ReservationRequest::query()->whereKey($request->id)->lockForUpdate()->firstOrFail();
+            $this->ensure($request->status === 'pending', 'Esta solicitud ya fue resuelta.');
+            $this->ensure(trim($reason) !== '', 'Indica el motivo de rechazo.');
+            $request->update(['status' => 'rejected', 'resolved_by_user_id' => $userId, 'resolved_at' => now(), 'rejection_reason' => trim($reason)]);
+        });
+    }
+
+    public function start(Rental $rental): void
+    {
+        DB::transaction(function () use ($rental) {
+            $rental = Rental::query()->whereKey($rental->id)->lockForUpdate()->firstOrFail();
+            $this->ensure($rental->status === 'reserved', 'Este arriendo ya no está reservado.');
+            $today = now('America/Santiago')->toDateString();
+            $this->ensure($rental->start_date->toDateString() <= $today && $rental->end_date->toDateString() >= $today, 'Solo puedes iniciar el arriendo dentro de su período solicitado.');
+            $rental->update(['status' => 'active', 'delivered_at' => now()]);
+        });
+    }
+
+    public function complete(Rental $rental): void
+    {
+        DB::transaction(function () use ($rental) {
+            $rental = Rental::query()->whereKey($rental->id)->lockForUpdate()->firstOrFail();
+            $this->ensure($rental->status === 'active', 'Solo puedes finalizar un arriendo activo.');
+            $rental->update(['status' => 'completed', 'returned_at' => now()]);
+        });
+    }
+
+    public function closeReservation(Rental $rental): void
+    {
+        DB::transaction(function () use ($rental) {
+            $rental = Rental::query()->whereKey($rental->id)->lockForUpdate()->firstOrFail();
+            $this->ensure($rental->status === 'reserved' && $rental->start_date->toDateString() < now('America/Santiago')->toDateString(), 'Solo puedes cerrar una reserva que no se retiró a tiempo.');
+            $rental->update(['status' => 'cancelled']);
+        });
+    }
+
+    private function ensure(bool $condition, string $message): void
+    {
+        if (! $condition) {
+            throw ValidationException::withMessages(['workflow' => $message]);
+        }
+    }
+}

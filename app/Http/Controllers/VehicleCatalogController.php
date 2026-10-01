@@ -1,0 +1,114 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Vehicle;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class VehicleCatalogController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $today = now('America/Santiago')->toDateString();
+        $filters = array_merge([
+            'pickup_location' => 'Limache', 'start_date' => $today, 'end_date' => $today,
+            'transmission' => '', 'category' => '',
+        ], $request->validate([
+            'pickup_location' => ['nullable', Rule::in(['Limache'])],
+            'start_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.$today],
+            'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.($request->input('start_date') ?: $today)],
+            'transmission' => ['nullable', 'string', 'max:50'],
+            'category' => ['nullable', 'string', 'max:120'],
+        ], [
+            'start_date.after_or_equal' => 'La fecha de retiro no puede ser anterior a hoy.',
+            'end_date.after_or_equal' => 'La devolución no puede ser anterior al retiro.',
+            '*.date_format' => 'Selecciona una fecha válida.',
+            'pickup_location.in' => 'El lugar de retiro disponible es Limache.',
+        ]));
+        $filters['start_date'] = $filters['start_date'] ?: $today;
+        $filters['end_date'] = $filters['end_date'] ?: $filters['start_date'];
+        $filters['pickup_location'] = $filters['pickup_location'] ?: 'Limache';
+        $hasSearched = $request->filled('start_date') && $request->filled('end_date');
+        if ($hasSearched) {
+            $request->session()->put('catalog.period', [
+                'start_date' => $filters['start_date'], 'end_date' => $filters['end_date'],
+            ]);
+        } else {
+            $request->session()->forget('catalog.period');
+        }
+        $vehicles = Vehicle::query()->when(! $hasSearched, fn ($query) => $query->whereRaw('1 = 0'))
+            ->availableBetween($filters['start_date'], $filters['end_date'])
+            ->with(['vehicleVersion.vehicleModel.brand', 'vehicleVersion.vehicleModel.vehicleCategory'])
+            ->when($filters['transmission'], fn ($query, $value) => $query->whereHas('vehicleVersion', fn ($query) => $query->where('transmission', $value)))
+            ->when($filters['category'], fn ($query, $value) => $query->whereHas('vehicleVersion.vehicleModel.vehicleCategory', fn ($query) => $query->where('name', $value)))
+            ->orderByDesc('id')->get();
+
+        return Inertia::render('Home', [
+            'vehicles' => $vehicles->map(fn (Vehicle $vehicle) => $this->serializeVehicle($vehicle) + [
+                'request_url' => URL::temporarySignedRoute('rental.request', now()->addHours(2), [
+                    'vehicle' => $vehicle->id, 'start_date' => $filters['start_date'], 'end_date' => $filters['end_date'],
+                ]),
+            ]),
+            'filters' => $filters, 'today' => $today,
+            'hasSearched' => $hasSearched,
+            'filterOptions' => [
+                'transmissions' => DB::table('vehicle_versions')->join('vehicles', 'vehicles.vehicle_version_id', '=', 'vehicle_versions.id')
+                    ->where('vehicles.is_active', true)->distinct()->orderBy('transmission')->pluck('transmission'),
+                'categories' => DB::table('vehicle_categories')->join('vehicle_models', 'vehicle_models.vehicle_category_id', '=', 'vehicle_categories.id')
+                    ->join('vehicle_versions', 'vehicle_versions.vehicle_model_id', '=', 'vehicle_models.id')
+                    ->join('vehicles', 'vehicles.vehicle_version_id', '=', 'vehicle_versions.id')
+                    ->where('vehicles.is_active', true)->distinct()->orderBy('vehicle_categories.name')->pluck('vehicle_categories.name'),
+            ],
+        ]);
+    }
+
+    public function requestRental(Request $request, Vehicle $vehicle): Response|RedirectResponse
+    {
+        abort_unless($vehicle->is_active, 404);
+
+        if (! $request->query('signature')) {
+            $period = $request->session()->get('catalog.period');
+
+            if (! $period || $period['start_date'] < now('America/Santiago')->toDateString()) {
+                return redirect()->route('home')->with('notice', 'Selecciona las fechas en el catálogo antes de solicitar un vehículo.');
+            }
+
+            return redirect()->to(URL::temporarySignedRoute('rental.request', now()->addHours(2), [
+                'vehicle' => $vehicle->id, ...$period,
+            ]));
+        }
+
+        abort_unless($request->hasValidSignature(), 403);
+        $period = ReservationRequestController::selectedPeriod($request);
+        abort_unless(Vehicle::query()->whereKey($vehicle->id)->availableBetween($period['start_date'], $period['end_date'])->exists(), 409, 'El vehículo ya no está disponible. Vuelve al catálogo para elegir otro.');
+        $vehicle->load(['vehicleVersion.vehicleModel.brand', 'vehicleVersion.vehicleModel.vehicleCategory']);
+
+        return Inertia::render('RequestRental', [
+            'id' => $vehicle->id, 'vehicle' => $this->serializeVehicle($vehicle), 'period' => $period,
+            'submitUrl' => $request->fullUrl(),
+            'days' => max(1, (int) Carbon::parse($period['start_date'])->diffInDays(Carbon::parse($period['end_date']))),
+        ]);
+    }
+
+    private function serializeVehicle(Vehicle $vehicle): array
+    {
+        $version = $vehicle->vehicleVersion;
+        $model = $version?->vehicleModel;
+
+        return [
+            'id' => $vehicle->id, 'marca' => $model?->brand?->name, 'modelo' => $model?->name,
+            'tipo' => $model?->vehicleCategory?->name, 'categoria' => $model?->vehicleCategory?->name,
+            'anio' => $vehicle->year, 'combustible' => $version?->fuel_type, 'transmision' => $version?->transmission,
+            'pasajeros' => $version?->passenger_capacity, 'precio' => (float) $vehicle->daily_rate,
+            'imagen' => $vehicle->image ? Storage::disk('public')->url($vehicle->image) : null,
+        ];
+    }
+}
