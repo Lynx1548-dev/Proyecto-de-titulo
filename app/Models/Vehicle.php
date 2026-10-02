@@ -75,6 +75,7 @@ class Vehicle extends Model
         return $query->withExists([
             'rentals as currently_rented' => fn ($query) => $query->where('status', 'active'),
             'maintenances as currently_maintained' => fn ($query) => $query->where('status', 'in_progress')
+                ->orWhere(fn ($query) => $query->where('status', 'scheduled')->whereDate('due_on', '<=', $today->toDateString()))
                 ->orWhere(fn ($query) => $query->where('status', 'scheduled')
                     ->where('blocked_from', '<=', $today->copy()->endOfDay())->where('blocked_until', '>=', $today->copy()->startOfDay())),
         ]);

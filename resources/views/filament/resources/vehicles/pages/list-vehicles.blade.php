@@ -4,6 +4,18 @@
         $vehicles = $this->getVehicles();
     @endphp
 
+    <div class="w-full max-w-md">
+        <label for="vehicle-search" class="sr-only">Buscar vehículos</label>
+        <x-filament::input.wrapper prefix-icon="heroicon-m-magnifying-glass">
+            <x-filament::input
+                id="vehicle-search"
+                type="search"
+                wire:model.live.debounce.400ms="search"
+                placeholder="Buscar por marca, modelo o patente..."
+            />
+        </x-filament::input.wrapper>
+    </div>
+
     @if ($vehicles->count())
 
         <div
@@ -158,6 +170,14 @@
 
                                 <strong style="color:#111827;">
                                     {{ $vehicle->vehicleVersion->passenger_capacity ?? '-' }}
+                                </strong>
+                            </div>
+
+                            <div>
+                                <div style="color:#6b7280;">Maletas</div>
+
+                                <strong style="color:#111827;">
+                                    {{ $vehicle->vehicleVersion->luggage_capacity ?? 'Sin especificar' }}
                                 </strong>
                             </div>
 

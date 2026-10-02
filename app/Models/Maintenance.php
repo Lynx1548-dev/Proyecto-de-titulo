@@ -3,8 +3,31 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Maintenance extends Model
 {
     protected $fillable = ['vehicle_id', 'user_id', 'title', 'description', 'due_on', 'blocked_from', 'blocked_until', 'started_at', 'completed_at', 'status'];
+
+    protected function casts(): array
+    {
+        return ['due_on' => 'date', 'blocked_from' => 'datetime', 'blocked_until' => 'datetime', 'started_at' => 'datetime', 'completed_at' => 'datetime'];
+    }
+
+    public function vehicle(): BelongsTo
+    {
+        return $this->belongsTo(Vehicle::class);
+    }
+
+    public function displayStatus(): string
+    {
+        return match ($this->status) {
+            'in_progress' => 'En curso',
+            'completed' => 'Realizada',
+            'cancelled' => 'Cancelada',
+            default => $this->due_on->toDateString() <= now('America/Santiago')->toDateString()
+                ? 'En curso'
+                : ($this->due_on->toDateString() <= now('America/Santiago')->addDays(3)->toDateString() ? 'Próxima' : 'Programada'),
+        };
+    }
 }

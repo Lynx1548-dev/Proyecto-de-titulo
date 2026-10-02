@@ -95,6 +95,7 @@ class ReservationRequestResource extends Resource
                 TextEntry::make('contact_first_name')->label('Nombre'), TextEntry::make('contact_last_name')->label('Apellido'),
                 TextEntry::make('contact_rut')->label('RUT'), TextEntry::make('contact_email')->label('Correo electrónico'),
                 TextEntry::make('contact_phone')->label('Teléfono'),
+                TextEntry::make('contact_address')->label('Dirección')->placeholder('Sin dirección')->columnSpanFull(),
             ]),
             Section::make('Vehículo y período')->columns(2)->schema([
                 TextEntry::make('vehicle.vehicleVersion.vehicleModel.brand.name')->label('Marca'),

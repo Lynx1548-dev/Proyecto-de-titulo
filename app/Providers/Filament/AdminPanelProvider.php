@@ -2,6 +2,8 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Auth\Login;
+use App\Http\Middleware\ActivateDueMaintenances;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -10,6 +12,7 @@ use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\View\PanelsRenderHook;
 use Filament\Widgets\AccountWidget;
 use Filament\Widgets\FilamentInfoWidget;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -27,9 +30,12 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
-            ->login()
+            ->login(Login::class)
+            ->globalSearch(false)
             ->brandname('Rentacar')
             ->homeUrl(fn (): string => route('home'))
+            ->renderHook(PanelsRenderHook::PAGE_START, fn () => view('filament.maintenance-alerts'))
+            ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.session-idle'))
             ->colors([
                 'primary' => Color::Amber,
             ])
@@ -56,6 +62,7 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
-            ]);
+                ActivateDueMaintenances::class,
+            ], isPersistent: true);
     }
 }

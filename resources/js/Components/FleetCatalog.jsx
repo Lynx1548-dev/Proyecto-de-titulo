@@ -32,6 +32,7 @@ function FleetCatalog({ vehicles = [] }) {
             combustible={vehiculo.combustible}
             transmision={vehiculo.transmision}
             pasajeros={vehiculo.pasajeros}
+            maletas={vehiculo.maletas}
             precio={vehiculo.precio}
             imagen={vehiculo.imagen}
         />

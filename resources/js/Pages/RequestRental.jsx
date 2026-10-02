@@ -5,7 +5,7 @@ import CustomerForm from '../Components/CustomerForm';
 import Navbar from '../Components/Navbar';
 
 function RequestRental({ vehicle, period, submitUrl, days }) {
-  const { data, setData, post, processing, errors } = useForm({ nombre: '', apellido: '', rut: '', correo: '', telefono: '' });
+  const { data, setData, post, processing, errors } = useForm({ nombre: '', apellido: '', rut: '', correo: '', telefono: '', direccion: '' });
   const homeUrl = `/?${new URLSearchParams(period).toString()}`;
   const handleSubmit = (event) => {
     event.preventDefault();
@@ -22,7 +22,7 @@ function RequestRental({ vehicle, period, submitUrl, days }) {
             <p className="text-gray-600">Para cambiar las fechas, <Link href={homeUrl} className="text-blue-600 underline">vuelve al catálogo</Link>.</p>
             {errors.availability && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">{errors.availability}</p>}
             {(errors.start_date || errors.end_date) && <p role="alert" className="text-red-700">{errors.start_date || errors.end_date}</p>}
-            <CustomerForm titulo="Datos del arrendatario" formData={data} handleChange={(event) => setData(event.target.name, event.target.value)} errors={errors} required />
+            <CustomerForm titulo="Datos del arrendatario" formData={data} handleChange={(event) => setData(event.target.name, event.target.value)} errors={errors} required includeAddress />
             <button type="submit" disabled={processing} className="w-full bg-blue-600 text-white py-4 rounded-xl text-lg font-semibold hover:bg-blue-700 transition-colors disabled:opacity-60 disabled:cursor-wait">
               {processing ? 'Enviando…' : 'Enviar solicitud'}
             </button>

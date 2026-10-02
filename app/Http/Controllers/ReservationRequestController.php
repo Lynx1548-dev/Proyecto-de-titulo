@@ -35,12 +35,14 @@ class ReservationRequestController extends Controller
             'rut' => ['required', 'string', 'max:20', 'regex:/^(?:\d{1,2}(?:\.\d{3}){2}|\d{7,8})-?[\dkK]$/'],
             'correo' => ['required', 'email', 'max:255'],
             'telefono' => ['required', 'string', 'min:7', 'max:30'],
+            'direccion' => ['nullable', 'string', 'max:255'],
         ], [
             '*.required' => 'Este campo es obligatorio.',
             '*.max' => 'Este campo no puede superar :max caracteres.',
             'correo.email' => 'Ingresa un correo electrónico válido.',
             'rut.regex' => 'Ingresa un RUT válido, por ejemplo 12.345.678-9.',
             'telefono.min' => 'Ingresa un teléfono válido.',
+            'direccion.string' => 'Ingresa una dirección válida.',
         ]);
 
         $reservation = DB::transaction(function () use ($vehicle, $period, $contact) {
@@ -61,6 +63,7 @@ class ReservationRequestController extends Controller
             return $existing ?? ReservationRequest::create($identity + $period + [
                 'contact_first_name' => $contact['nombre'], 'contact_last_name' => $contact['apellido'],
                 'contact_email' => $contact['correo'], 'contact_phone' => $contact['telefono'],
+                'contact_address' => $contact['direccion'] ?? null,
             ]);
         });
 

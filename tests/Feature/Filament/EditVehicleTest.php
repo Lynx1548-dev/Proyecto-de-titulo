@@ -69,6 +69,9 @@ class EditVehicleTest extends TestCase
             $table->id();
             $table->foreignId('vehicle_id');
             $table->string('status');
+            $table->date('due_on')->nullable();
+            $table->timestamp('started_at')->nullable();
+            $table->timestamps();
             $table->timestamp('blocked_from')->nullable();
             $table->timestamp('blocked_until')->nullable();
         });

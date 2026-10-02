@@ -2,12 +2,20 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\StatisticalReports;
+use App\Filament\Resources\Maintenances\Pages\ListMaintenances;
+use App\Filament\Resources\Maintenances\Pages\MaintenanceHistory;
 use App\Filament\Resources\Rentals\Pages\ListRentals;
 use App\Filament\Resources\Rentals\Pages\RentalHistory;
 use App\Filament\Resources\ReservationRequests\Pages\ListReservationRequests;
 use App\Filament\Resources\ReservationRequests\Pages\ReservationRequestHistory;
 use App\Filament\Resources\ReservationRequests\Pages\ViewReservationRequest;
+use App\Filament\Widgets\Reports\CategoryRentalsChart;
+use App\Filament\Widgets\Reports\VehicleRentalsChart;
+use App\Livewire\MaintenanceAlerts;
 use App\Models\Brand;
+use App\Models\Customer;
+use App\Models\Maintenance;
 use App\Models\Rental;
 use App\Models\ReservationRequest;
 use App\Models\User;
@@ -15,6 +23,7 @@ use App\Models\Vehicle;
 use App\Models\VehicleCategory;
 use App\Models\VehicleModel;
 use App\Models\VehicleVersion;
+use App\Services\MonthlyRentalReport;
 use App\Services\RentalWorkflow;
 use App\Services\VehicleMaintenance;
 use Filament\Facades\Filament;
@@ -104,6 +113,8 @@ class VehicleCatalogTest extends TestCase
             $table->timestamps();
         });
         (require database_path('migrations/2026_09_29_030131_create_customers_table.php'))->up();
+        (require database_path('migrations/2026_10_01_120000_add_deleted_at_to_customers_table.php'))->up();
+        (require database_path('migrations/2026_10_01_130000_add_contact_address_to_reservation_requests_table.php'))->up();
     }
 
     public function test_home_reads_active_vehicles_and_filter_options_from_database(): void
@@ -179,6 +190,7 @@ class VehicleCatalogTest extends TestCase
             'vehicle_id' => $vehicle->id, 'contact_first_name' => 'Ana', 'contact_email' => 'ana@example.com',
             'contact_rut' => '123456789', 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'pending',
             'resolved_by_user_id' => null, 'resolved_at' => null,
+            'contact_address' => 'Av. República 123, Limache',
         ]);
     }
 
@@ -210,7 +222,7 @@ class VehicleCatalogTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->create());
         Livewire::test(ListReservationRequests::class)->assertSuccessful()->assertCanSeeTableRecords([$reservation])->assertSee('Pendiente');
-        Livewire::test(ViewReservationRequest::class, ['record' => $reservation->id])->assertSuccessful()->assertSee('ana@example.com')->assertSee('04/10/2026');
+        Livewire::test(ViewReservationRequest::class, ['record' => $reservation->id])->assertSuccessful()->assertSee('ana@example.com')->assertSee('04/10/2026')->assertSee('Av. República 123, Limache');
     }
 
     public function test_unsigned_request_link_recovers_the_period_selected_on_home(): void
@@ -383,6 +395,224 @@ class VehicleCatalogTest extends TestCase
         $this->assertDatabaseCount('maintenances', 1);
     }
 
+    public function test_maintenance_panel_schedules_starts_completes_and_preserves_history(): void
+    {
+        $vehicle = $this->vehicle();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create());
+        Livewire::test(ListMaintenances::class)->callAction('schedule', data: [
+            'vehicle_id' => $vehicle->id, 'title' => 'Cambio de aceite', 'description' => 'Revisar filtros', 'due_on' => '2026-10-03',
+        ])->assertHasNoActionErrors();
+        $maintenance = Maintenance::firstOrFail();
+        $this->assertSame('Próxima', $maintenance->displayStatus());
+        $this->assertSame('Disponible', $vehicle->operationalStatus());
+        Livewire::test(ListMaintenances::class)->assertCanSeeTableRecords([$maintenance])
+            ->searchTable('toyota')->assertCanSeeTableRecords([$maintenance]);
+        $this->travel(2)->days();
+        Livewire::test(MaintenanceAlerts::class)->assertSee('En mantención')->assertSee('Cambio de aceite');
+        $this->assertDatabaseCount('maintenances', 1);
+        $this->assertSame('En curso', $maintenance->fresh()->displayStatus());
+        $this->assertSame('2026-10-03', $maintenance->fresh()->due_on->toDateString());
+        $this->assertSame('En mantención', $vehicle->operationalStatus());
+        Livewire::test(ListMaintenances::class)->callTableAction('complete', $maintenance)->assertHasNoActionErrors();
+        $this->assertSame('Realizada', $maintenance->fresh()->displayStatus());
+        $this->assertSame('Disponible', $vehicle->operationalStatus());
+        Livewire::test(ListMaintenances::class)->assertCanNotSeeTableRecords([$maintenance]);
+        Livewire::test(MaintenanceHistory::class)->assertCanSeeTableRecords([$maintenance]);
+    }
+
+    public function test_maintenance_cancellation_and_disabled_vehicle_guard(): void
+    {
+        $vehicle = $this->vehicle();
+        $user = User::factory()->create();
+        $service = app(VehicleMaintenance::class);
+        $data = ['vehicle_id' => $vehicle->id, 'title' => 'Revisión', 'due_on' => '2026-10-04'];
+        $service->schedule($user->id, $data);
+        $maintenance = Maintenance::firstOrFail();
+        $service->cancel($maintenance);
+        $this->assertSame('Cancelada', $maintenance->fresh()->displayStatus());
+        $vehicle->update(['is_active' => false]);
+        try {
+            $service->schedule($user->id, $data);
+            $this->fail('Disabled vehicles cannot schedule maintenance.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('maintenance', $exception->errors());
+        }
+        $this->assertDatabaseCount('maintenances', 1);
+    }
+
+    public function test_maintenance_alerts_begin_three_days_before_and_activation_is_idempotent(): void
+    {
+        $vehicle = $this->vehicle();
+        $service = app(VehicleMaintenance::class);
+        $user = User::factory()->create();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+        $service->schedule($user->id, ['vehicle_id' => $vehicle->id, 'title' => 'Revisión de frenos', 'due_on' => '2026-10-05']);
+        $maintenance = Maintenance::firstOrFail();
+        Livewire::test(MaintenanceAlerts::class)->assertDontSee('Revisión de frenos');
+        $this->travel(1)->days();
+        Livewire::test(MaintenanceAlerts::class)->assertSee('Revisión de frenos')->assertSee('Próxima mantención');
+        $this->assertSame('scheduled', $maintenance->fresh()->status);
+        $this->assertSame('Disponible', $vehicle->operationalStatus());
+        $this->travel(3)->days();
+        $this->artisan('maintenances:activate-due')->assertSuccessful();
+        $this->assertSame('in_progress', $maintenance->fresh()->status);
+        $this->assertSame('En mantención', $vehicle->operationalStatus());
+        $startedAt = $maintenance->fresh()->started_at->toDateTimeString();
+        $this->travel(1)->days();
+        $this->assertSame(0, $service->activateDue());
+        $this->assertSame($startedAt, $maintenance->fresh()->started_at->toDateTimeString());
+        $service->complete($vehicle, $maintenance);
+        Livewire::test(MaintenanceAlerts::class)->assertDontSee('Revisión de frenos');
+    }
+
+    public function test_today_maintenance_starts_immediately_and_cancelled_dates_do_not_activate(): void
+    {
+        $vehicle = $this->vehicle();
+        $service = app(VehicleMaintenance::class);
+        $user = User::factory()->create();
+        $service->schedule($user->id, ['vehicle_id' => $vehicle->id, 'title' => 'Hoy', 'due_on' => '2026-10-01']);
+        $this->assertSame('in_progress', Maintenance::firstOrFail()->status);
+        $service->schedule($user->id, ['vehicle_id' => $vehicle->id, 'title' => 'Cancelada', 'due_on' => '2026-10-04']);
+        $cancelled = Maintenance::latest('id')->firstOrFail();
+        $service->cancel($cancelled);
+        $this->travel(5)->days();
+        $service->activateDue();
+        $this->assertSame('cancelled', $cancelled->fresh()->status);
+    }
+
+    public function test_customers_are_created_on_approval_and_deleted_customers_are_reused(): void
+    {
+        $request = $this->pendingRequest();
+        $user = User::factory()->create();
+        $workflow = app(RentalWorkflow::class);
+        $this->assertDatabaseCount('customers', 0);
+        $rental = $workflow->approve($request, $user->id);
+        $customer = $rental->customer;
+        $this->assertDatabaseCount('customers', 1);
+        $customer->delete();
+        $this->assertSame(0, Customer::count());
+        $this->assertSame($customer->id, $rental->fresh()->customer->id);
+        $next = $workflow->approve($this->pendingRequest(), $user->id);
+        $this->assertSame($customer->id, $next->customer_id);
+        $this->assertSame(1, Customer::count());
+        $this->assertDatabaseCount('customers', 1);
+        $this->assertFalse($next->customer->trashed());
+    }
+
+    public function test_address_is_transferred_to_customer_on_approval_and_empty_addresses_preserve_existing_data(): void
+    {
+        $vehicle = $this->vehicle();
+        $this->post($this->requestUrl($vehicle->id), $this->contact())->assertRedirect();
+        $request = ReservationRequest::firstOrFail();
+        $this->assertSame('Av. República 123, Limache', $request->contact_address);
+        $this->assertDatabaseCount('customers', 0);
+        $user = User::factory()->create();
+        $workflow = app(RentalWorkflow::class);
+        $rental = $workflow->approve($request, $user->id);
+        $this->assertSame('Av. República 123, Limache', $rental->customer->address);
+        $nextRequest = $this->pendingRequest();
+        $nextRequest->update(['contact_address' => 'Los Aromos 456, Limache']);
+        $nextRental = $workflow->approve($nextRequest, $user->id);
+        $this->assertSame($rental->customer_id, $nextRental->customer_id);
+        $this->assertSame('Los Aromos 456, Limache', $nextRental->customer->address);
+        $lastRental = $workflow->approve($this->pendingRequest(), $user->id);
+        $this->assertSame('Los Aromos 456, Limache', $lastRental->customer->address);
+    }
+
+    public function test_address_is_optional_and_validated_before_creating_requests(): void
+    {
+        $vehicle = $this->vehicle();
+        $url = $this->requestUrl($vehicle->id);
+        foreach ([str_repeat('a', 256), ['invalid']] as $address) {
+            $this->post($url, array_replace($this->contact(), ['direccion' => $address]))->assertSessionHasErrors('direccion');
+        }
+        $this->assertDatabaseCount('reservation_requests', 0);
+        $contact = $this->contact();
+        unset($contact['direccion']);
+        $this->post($url, $contact)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertNull(ReservationRequest::firstOrFail()->contact_address);
+    }
+
+    public function test_monthly_reports_rank_actual_rentals_and_keep_archived_records(): void
+    {
+        $suv = $this->vehicle();
+        $hatchback = $this->vehicle('Hatchback');
+        $ana = Customer::create(['rut' => '123456789', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'ana@example.com']);
+        $juan = Customer::create(['rut' => '987654321', 'first_name' => 'Juan', 'last_name' => 'Soto', 'email' => 'juan@example.com']);
+        foreach ([['2026-10-01', 'active'], ['2026-10-15', 'completed'], ['2026-10-31', 'completed'], ['2026-10-10', 'reserved'], ['2026-10-11', 'cancelled'], ['2026-09-30', 'completed'], ['2026-11-01', 'active']] as [$date, $status]) {
+            DB::table('rentals')->insert(['vehicle_id' => $suv->id, 'customer_id' => $ana->id, 'start_date' => $date, 'end_date' => '2026-11-03', 'status' => $status]);
+        }
+        DB::table('rentals')->insert(['vehicle_id' => $hatchback->id, 'customer_id' => $juan->id, 'start_date' => '2026-10-03', 'end_date' => '2026-10-05', 'status' => 'completed']);
+        $ana->delete();
+        $suv->update(['is_active' => false]);
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $report = app(MonthlyRentalReport::class)->forMonth('2026-10');
+        $this->assertCount(3, DB::getQueryLog());
+        DB::disableQueryLog();
+        $this->assertSame(4, $report['total']);
+        $this->assertSame('Octubre 2026', $report['month_label']);
+        $this->assertSame($suv->id, $report['vehicles'][0]['id']);
+        $this->assertSame(3, $report['vehicles'][0]['count']);
+        $this->assertStringContainsString($suv->license_plate, $report['vehicles'][0]['label']);
+        $this->assertSame(['name' => 'SUV', 'count' => 3, 'percentage' => 75.0], $report['categories'][0]);
+        $this->assertSame($ana->id, $report['clients'][0]['id']);
+        $this->assertSame(3, $report['clients'][0]['count']);
+        $this->assertSame(1, app(MonthlyRentalReport::class)->forMonth('2026-09')['total']);
+    }
+
+    public function test_reports_page_switches_month_and_handles_empty_and_invalid_months(): void
+    {
+        $vehicle = $this->vehicle();
+        $user = User::factory()->create();
+        $customer = Customer::create(['rut' => '123456789', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'ana@example.com']);
+        DB::table('rentals')->insert(['vehicle_id' => $vehicle->id, 'customer_id' => $customer->id, 'start_date' => '2026-09-30', 'end_date' => '2026-10-02', 'status' => 'completed']);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+        $this->get('/admin/reportes-estadisticos')->assertOk();
+        Livewire::test(StatisticalReports::class)->assertSee('No hay arriendos para este mes')
+            ->set('month', '2026-09')->call('applyMonth')->assertHasNoErrors()->assertSet('reportMonth', '2026-09')
+            ->assertSee('Septiembre 2026')->assertSee('Ana Pérez')->assertSee('SUV')->assertSee('Clientes más frecuentes')
+            ->set('month', '2026-13')->call('applyMonth')->assertHasErrors(['month'])->assertSet('reportMonth', '2026-09')
+            ->set('month', '2026-11')->call('applyMonth')->assertHasNoErrors()->assertSee('No hay arriendos para este mes');
+    }
+
+    public function test_report_charts_render_with_real_datasets(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create());
+        Livewire::test(VehicleRentalsChart::class, ['rows' => [['label' => 'Toyota SUV · TEST1', 'count' => 3]]])
+            ->assertSuccessful()->assertSee('Vehículos más arrendados');
+        Livewire::test(CategoryRentalsChart::class, ['rows' => [['name' => 'SUV', 'count' => 3, 'percentage' => 75.0]]])
+            ->assertSuccessful()->assertSee('Categorías más utilizadas');
+    }
+
+    public function test_reports_are_not_accessible_to_guests_or_inactive_staff(): void
+    {
+        $this->get('/admin/reportes-estadisticos')->assertRedirect('/admin/login');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create(['is_active' => false]));
+        $this->get('/admin/reportes-estadisticos')->assertForbidden();
+        Livewire::test(StatisticalReports::class)->assertForbidden();
+    }
+
+    public function test_report_rankings_are_limited_to_ten_and_category_percentages_use_all_rentals(): void
+    {
+        for ($index = 1; $index <= 11; $index++) {
+            $vehicle = $this->vehicle('Categoría '.$index);
+            $customer = Customer::create(['rut' => (string) (123456780 + $index), 'first_name' => 'Cliente '.$index, 'last_name' => 'Prueba', 'email' => 'cliente'.$index.'@example.com']);
+            DB::table('rentals')->insert(['vehicle_id' => $vehicle->id, 'customer_id' => $customer->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-02', 'status' => 'completed']);
+        }
+        $report = app(MonthlyRentalReport::class)->forMonth('2026-10');
+        $this->assertSame(11, $report['total']);
+        $this->assertCount(10, $report['vehicles']);
+        $this->assertCount(10, $report['clients']);
+        $this->assertCount(11, $report['categories']);
+        $this->assertEquals(9.1, $report['categories'][0]['percentage']);
+    }
+
     private function pendingRequest(string $start = '2026-10-04', string $end = '2026-10-06'): ReservationRequest
     {
         return ReservationRequest::create(['vehicle_id' => $this->vehicle()->id, 'contact_first_name' => 'Ana', 'contact_last_name' => 'Pérez',
@@ -397,7 +627,7 @@ class VehicleCatalogTest extends TestCase
 
     private function contact(): array
     {
-        return ['nombre' => 'Ana', 'apellido' => 'Pérez', 'rut' => '12.345.678-9', 'correo' => 'ana@example.com', 'telefono' => '+56 9 1234 5678'];
+        return ['nombre' => 'Ana', 'apellido' => 'Pérez', 'rut' => '12.345.678-9', 'correo' => 'ana@example.com', 'telefono' => '+56 9 1234 5678', 'direccion' => 'Av. República 123, Limache'];
     }
 
     private function vehicle(string $category = 'SUV', string $transmission = 'Automática', bool $active = true): Vehicle

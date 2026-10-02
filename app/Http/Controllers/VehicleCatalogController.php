@@ -108,6 +108,7 @@ class VehicleCatalogController extends Controller
             'tipo' => $model?->vehicleCategory?->name, 'categoria' => $model?->vehicleCategory?->name,
             'anio' => $vehicle->year, 'combustible' => $version?->fuel_type, 'transmision' => $version?->transmission,
             'pasajeros' => $version?->passenger_capacity, 'precio' => (float) $vehicle->daily_rate,
+            'maletas' => $version?->luggage_capacity,
             'imagen' => $vehicle->image ? Storage::disk('public')->url($vehicle->image) : null,
         ];
     }

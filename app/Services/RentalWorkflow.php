@@ -20,10 +20,16 @@ class RentalWorkflow
             $today = now('America/Santiago')->toDateString();
             $this->ensure($request->start_date->toDateString() >= $today, 'La fecha de retiro ya pasó. Rechaza esta solicitud y solicita un nuevo período.');
             $this->ensure(Vehicle::query()->whereKey($vehicle->id)->availableBetween($request->start_date->toDateString(), $request->end_date->toDateString())->exists(), 'El vehículo ya no está disponible para ese período.');
-            $rut = strtoupper(str_replace(['.', '-', ' '], '', $request->contact_rut));
-            $customer = Customer::query()->whereRaw("UPPER(REPLACE(REPLACE(REPLACE(rut, '.', ''), '-', ''), ' ', '')) = ?", [$rut])->first()
+            $rut = Customer::normalizeRut($request->contact_rut);
+            $customer = Customer::withTrashed()->whereRaw("UPPER(REPLACE(REPLACE(REPLACE(rut, '.', ''), '-', ''), ' ', '')) = ?", [$rut])->first()
                 ?? Customer::firstOrCreate(['rut' => $rut], ['first_name' => $request->contact_first_name, 'last_name' => $request->contact_last_name,
-                    'email' => $request->contact_email, 'phone' => $request->contact_phone]);
+                    'email' => $request->contact_email, 'phone' => $request->contact_phone, 'address' => $request->contact_address]);
+            if ($customer->trashed()) {
+                $customer->restore();
+            }
+            if (filled($request->contact_address) && $customer->address !== $request->contact_address) {
+                $customer->update(['address' => $request->contact_address]);
+            }
             $active = $request->start_date->toDateString() === $today;
             $rental = Rental::create(['reservation_request_id' => $request->id, 'customer_id' => $customer->id,
                 'vehicle_id' => $vehicle->id, 'created_by_user_id' => $userId,

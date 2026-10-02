@@ -1,6 +1,7 @@
 import {
   Fuel,
   Users,
+  Luggage,
   Calendar,
   Settings2,
   ArrowRight,
@@ -17,6 +18,7 @@ function CarCard({
     combustible,
     transmision,
     pasajeros,
+    maletas,
     precio,
     imagen}) {
     
@@ -59,6 +61,11 @@ function CarCard({
           <div className="flex items-center gap-3">
             <Users size={18} className="text-blue-600" />
             <span>{pasajeros} pasajeros</span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <Luggage size={18} className="text-blue-600" />
+            <span>{maletas == null ? 'Maletas: sin especificar' : `${maletas} ${Number(maletas) === 1 ? 'maleta' : 'maletas'}`}</span>
           </div>
 
           <div className="flex items-center gap-3">
