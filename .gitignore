@@ -28,3 +28,28 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# AI assistants and agent configuration
+.agents/
+.claude/
+.codex/
+.cursor/
+.pi/
+.windsurf/
+.continue/
+.aider*
+AGENTS.md
+AGENTS.override.md
+CLAUDE.md
+GEMINI.md
+COPILOT.md
+CAGENTS.md
+.mcp.json
+mcp.json
+boost.json
+.github/copilot-instructions.md
+
+# Local AI-generated remediation and review notes
+ISSUES_REMEDIACION_GITHUB.md
+PLAN_REMEDIACION_LARAVEL.md
+REVISION_LARAVEL_Y_INSTALACION_MAC.md
