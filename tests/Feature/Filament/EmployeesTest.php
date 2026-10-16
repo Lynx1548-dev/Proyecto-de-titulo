@@ -23,6 +23,7 @@ class EmployeesTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->resetTestSchema();
         $this->withoutVite();
         Schema::create('users', function (Blueprint $table) {
             $table->id();

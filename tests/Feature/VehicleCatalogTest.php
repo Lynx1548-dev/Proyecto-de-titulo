@@ -41,6 +41,7 @@ class VehicleCatalogTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->resetTestSchema();
         $this->withoutVite();
         $this->travelTo(now('America/Santiago')->setDate(2026, 10, 1)->setTime(12, 0));
         foreach (['0001_01_01_000000_create_users_table.php', '2026_09_29_030050_create_brands_table.php', '2026_09_29_030058_create_vehicle_categories_table.php', '2026_09_29_030107_create_vehicle_models_table.php'] as $migration) {

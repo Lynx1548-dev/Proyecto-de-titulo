@@ -23,6 +23,7 @@ class EditVehicleTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->resetTestSchema();
 
         // The production migrations use PostgreSQL-only ALTER TABLE constraints.
         // Keep these UI tests isolated in the configured in-memory SQLite database.

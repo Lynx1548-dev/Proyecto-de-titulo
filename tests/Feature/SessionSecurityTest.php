@@ -18,6 +18,7 @@ class SessionSecurityTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->resetTestSchema();
         $this->withoutVite();
         config(['session.lifetime' => 5]);
         $this->travelTo(now()->startOfSecond());
