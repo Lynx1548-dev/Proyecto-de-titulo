@@ -144,6 +144,24 @@ class EmployeesTest extends TestCase
         Livewire::test(EditEmployee::class, ['record' => $employee->id])->assertForbidden();
     }
 
+    public function test_guests_and_inactive_staff_cannot_open_panel_sections_directly(): void
+    {
+        $paths = [
+            '/admin', '/admin/customers', '/admin/employees', '/admin/maintenances',
+            '/admin/rentals', '/admin/reservation-requests', '/admin/reportes-estadisticos', '/admin/vehicles',
+        ];
+
+        auth()->logout();
+        foreach ($paths as $path) {
+            $this->get($path)->assertRedirect('/admin/login');
+        }
+
+        $this->actingAs(User::factory()->create(['is_active' => false]));
+        foreach ($paths as $path) {
+            $this->get($path)->assertForbidden();
+        }
+    }
+
     public function test_administrator_accounts_cannot_be_edited_or_unlinked_in_this_section(): void
     {
         $admin = auth()->user();
