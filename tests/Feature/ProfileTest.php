@@ -14,11 +14,8 @@ class ProfileTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $response = $this
-            ->actingAs($user)
-            ->get('/profile');
-
-        $response->assertOk();
+        $this->actingAs($user)->get('/profile')->assertRedirect(route('filament.admin.auth.profile'));
+        $this->get(route('filament.admin.auth.profile'))->assertOk();
     }
 
     public function test_profile_information_can_be_updated(): void

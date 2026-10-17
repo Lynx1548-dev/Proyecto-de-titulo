@@ -3,45 +3,55 @@
 namespace Tests\Feature\Auth;
 
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
+use Filament\Auth\Notifications\ResetPassword as ResetPasswordNotification;
+use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
+use Filament\Auth\Pages\PasswordReset\ResetPassword as ResetPasswordPage;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class PasswordResetTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_reset_password_link_screen_can_be_rendered(): void
+    protected function setUp(): void
     {
-        $response = $this->get('/forgot-password');
+        parent::setUp();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+    }
 
-        $response->assertStatus(200);
+    public function test_password_reset_screen_is_available_from_the_filament_login(): void
+    {
+        $this->get('/forgot-password')->assertRedirect(route('filament.admin.auth.password-reset.request'));
+        $this->get(route('filament.admin.auth.password-reset.request'))->assertOk();
     }
 
     public function test_reset_password_link_can_be_requested(): void
     {
         Notification::fake();
-
         $user = User::factory()->create();
 
-        $this->post('/forgot-password', ['email' => $user->email]);
+        Livewire::test(RequestPasswordReset::class)
+            ->fillForm(['email' => $user->email])
+            ->call('request');
 
-        Notification::assertSentTo($user, ResetPassword::class);
+        Notification::assertSentTo($user, ResetPasswordNotification::class);
     }
 
     public function test_reset_password_screen_can_be_rendered(): void
     {
         Notification::fake();
-
         $user = User::factory()->create();
 
-        $this->post('/forgot-password', ['email' => $user->email]);
+        Livewire::test(RequestPasswordReset::class)
+            ->fillForm(['email' => $user->email])
+            ->call('request');
 
-        Notification::assertSentTo($user, ResetPassword::class, function ($notification) {
-            $response = $this->get('/reset-password/'.$notification->token);
-
-            $response->assertStatus(200);
+        Notification::assertSentTo($user, ResetPasswordNotification::class, function (ResetPasswordNotification $notification): bool {
+            $this->get($notification->url)->assertOk();
 
             return true;
         });
@@ -50,24 +60,21 @@ class PasswordResetTest extends TestCase
     public function test_password_can_be_reset_with_valid_token(): void
     {
         Notification::fake();
-
         $user = User::factory()->create();
 
-        $this->post('/forgot-password', ['email' => $user->email]);
+        Livewire::test(RequestPasswordReset::class)
+            ->fillForm(['email' => $user->email])
+            ->call('request');
 
-        Notification::assertSentTo($user, ResetPassword::class, function ($notification) use ($user) {
-            $response = $this->post('/reset-password', [
-                'token' => $notification->token,
-                'email' => $user->email,
-                'password' => 'password',
-                'password_confirmation' => 'password',
-            ]);
-
-            $response
-                ->assertSessionHasNoErrors()
-                ->assertRedirect(route('login'));
+        Notification::assertSentTo($user, ResetPasswordNotification::class, function (ResetPasswordNotification $notification) use ($user): bool {
+            Livewire::test(ResetPasswordPage::class, ['email' => $user->email, 'token' => $notification->token])
+                ->fillForm(['password' => 'new-password', 'passwordConfirmation' => 'new-password'])
+                ->call('resetPassword')
+                ->assertRedirect(route('filament.admin.auth.login'));
 
             return true;
         });
+
+        $this->assertTrue(Hash::check('new-password', $user->fresh()->password));
     }
 }

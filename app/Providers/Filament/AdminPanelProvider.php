@@ -31,6 +31,8 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->login(Login::class)
+            ->passwordReset()
+            ->profile()
             ->globalSearch(false)
             ->brandname('Rentacar')
             ->homeUrl(fn (): string => route('home'))

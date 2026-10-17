@@ -137,7 +137,7 @@ class EmployeesTest extends TestCase
         $this->assertFalse(EmployeeResource::canAccess());
         $navigationLabels = collect(Filament::getNavigation())->flatMap(fn ($group) => $group->getItems())->map(fn ($item) => $item->getLabel())->all();
         $this->assertNotContains('Gestionar empleados', $navigationLabels);
-        foreach (['/admin/employees', '/admin/employees/create', '/admin/employees/'.$employee->id.'/edit', '/dashboard/registrar-empleado', '/dashboard/modificar-empleado/'.$employee->id, '/register'] as $url) {
+        foreach (['/admin/employees', '/admin/employees/create', '/admin/employees/'.$employee->id.'/edit', '/register'] as $url) {
             $this->get($url)->assertForbidden();
         }
         Livewire::test(CreateEmployee::class)->assertForbidden();
