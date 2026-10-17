@@ -15,12 +15,9 @@ use Illuminate\Support\Facades\Route;
 Route::get('register', fn () => redirect(EmployeeResource::getUrl('create')))
     ->middleware(['auth', EnsureAdministrator::class])->name('register');
 
+Route::get('login', fn () => redirect()->route('filament.admin.auth.login'))->name('login');
+
 Route::middleware('guest')->group(function () {
-    Route::get('login', [AuthenticatedSessionController::class, 'create'])
-        ->name('login');
-
-    Route::post('login', [AuthenticatedSessionController::class, 'store']);
-
     Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
         ->name('password.request');
 
