@@ -71,12 +71,7 @@ function VehicleForm({
 
         setConfirmOpen(false);
 
-        if (onSubmit) {
-            onSubmit(vehicle, image);
-        } else {
-            console.log("Vehículo:", vehicle);
-            console.log("Imagen:", image);
-        }
+        onSubmit(vehicle, image);
 
     };
 
