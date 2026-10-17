@@ -2,42 +2,45 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Filament\Auth\Login;
 use App\Models\User;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class AuthenticationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_login_screen_can_be_rendered(): void
+    public function test_login_alias_redirects_to_the_filament_login(): void
     {
-        $response = $this->get('/login');
-
-        $response->assertStatus(200);
+        $this->get('/login')->assertRedirect(route('filament.admin.auth.login'));
+        $this->get(route('filament.admin.auth.login'))->assertOk();
     }
 
-    public function test_users_can_authenticate_using_the_login_screen(): void
+    public function test_users_can_authenticate_using_the_filament_login(): void
     {
         $user = User::factory()->create();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        $response = $this->post('/login', [
-            'email' => $user->email,
-            'password' => 'password',
-        ]);
+        Livewire::test(Login::class)
+            ->fillForm(['email' => $user->email, 'password' => 'password'])
+            ->call('authenticate')
+            ->assertRedirect(route('filament.admin.pages.dashboard'));
 
-        $this->assertAuthenticated();
-        $response->assertRedirect(route('dashboard', absolute: false));
+        $this->assertAuthenticatedAs($user);
     }
 
-    public function test_users_can_not_authenticate_with_invalid_password(): void
+    public function test_users_cannot_authenticate_with_invalid_password(): void
     {
         $user = User::factory()->create();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        $this->post('/login', [
-            'email' => $user->email,
-            'password' => 'wrong-password',
-        ]);
+        Livewire::test(Login::class)
+            ->fillForm(['email' => $user->email, 'password' => 'wrong-password'])
+            ->call('authenticate')
+            ->assertHasFormErrors(['email']);
 
         $this->assertGuest();
     }
