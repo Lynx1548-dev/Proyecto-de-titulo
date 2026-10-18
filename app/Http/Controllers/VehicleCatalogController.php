@@ -49,14 +49,15 @@ class VehicleCatalogController extends Controller
             ->with(['vehicleVersion.vehicleModel.brand', 'vehicleVersion.vehicleModel.vehicleCategory'])
             ->when($filters['transmission'], fn ($query, $value) => $query->whereHas('vehicleVersion', fn ($query) => $query->where('transmission', $value)))
             ->when($filters['category'], fn ($query, $value) => $query->whereHas('vehicleVersion.vehicleModel.vehicleCategory', fn ($query) => $query->where('name', $value)))
-            ->orderByDesc('id')->get();
+            ->orderByDesc('id')->paginate(9)->appends($filters);
+        $vehicles->through(fn (Vehicle $vehicle): array => $this->serializeVehicle($vehicle) + [
+            'request_url' => URL::temporarySignedRoute('rental.request', now()->addHours(2), [
+                'vehicle' => $vehicle->id, 'start_date' => $filters['start_date'], 'end_date' => $filters['end_date'],
+            ]),
+        ]);
 
         return Inertia::render('Home', [
-            'vehicles' => $vehicles->map(fn (Vehicle $vehicle) => $this->serializeVehicle($vehicle) + [
-                'request_url' => URL::temporarySignedRoute('rental.request', now()->addHours(2), [
-                    'vehicle' => $vehicle->id, 'start_date' => $filters['start_date'], 'end_date' => $filters['end_date'],
-                ]),
-            ]),
+            'vehicles' => $vehicles,
             'filters' => $filters, 'today' => $today,
             'hasSearched' => $hasSearched,
             'filterOptions' => [

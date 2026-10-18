@@ -27,7 +27,9 @@ use App\Services\MonthlyRentalReport;
 use App\Services\RentalWorkflow;
 use App\Services\VehicleMaintenance;
 use Filament\Facades\Filament;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
@@ -122,10 +124,10 @@ class VehicleCatalogTest extends TestCase
     {
         $vehicle = $this->vehicle('SUV', 'Automática');
         $this->vehicle('Hatchback', 'Manual', false);
-        $this->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page->where('hasSearched', false)->has('vehicles', 0));
+        $this->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page->where('hasSearched', false)->has('vehicles.data', 0));
         $this->get('/?start_date=2026-10-04&end_date=2026-10-06')->assertOk()->assertInertia(fn (Assert $page) => $page->component('Home')
-            ->has('vehicles', 1)->where('vehicles.0.id', $vehicle->id)->where('vehicles.0.marca', 'Toyota')
-            ->where('vehicles.0.tipo', 'SUV')->where('vehicles.0.precio', 45000)->where('vehicles.0.imagen', null)
+            ->has('vehicles.data', 1)->where('vehicles.data.0.id', $vehicle->id)->where('vehicles.data.0.marca', 'Toyota')
+            ->where('vehicles.data.0.tipo', 'SUV')->where('vehicles.data.0.precio', 45000)->where('vehicles.data.0.imagen', null)
             ->where('filterOptions.categories', ['SUV'])->where('filterOptions.transmissions', ['Automática']));
     }
 
@@ -135,8 +137,66 @@ class VehicleCatalogTest extends TestCase
         $this->vehicle('SUV', 'Manual');
         $this->vehicle('Hatchback', 'Automática');
         $this->get('/?start_date=2026-10-04&end_date=2026-10-06&transmission=Automática&category=SUV')->assertInertia(fn (Assert $page) => $page
-            ->has('vehicles', 1)->where('vehicles.0.id', $vehicle->id)->where('filters.category', 'SUV'));
-        $this->get('/?category=Van')->assertInertia(fn (Assert $page) => $page->has('vehicles', 0));
+            ->has('vehicles.data', 1)->where('vehicles.data.0.id', $vehicle->id)->where('filters.category', 'SUV'));
+        $this->get('/?category=Van')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 0));
+    }
+
+    public function test_catalog_paginates_nine_vehicles_in_stable_order_and_returns_only_public_fields(): void
+    {
+        $vehicles = collect(range(1, 11))->map(fn (): Vehicle => $this->vehicle());
+        $expectedIds = $vehicles->reverse()->pluck('id')->values()->all();
+        $publicFields = [
+            'id', 'marca', 'modelo', 'tipo', 'categoria', 'anio', 'combustible', 'transmision',
+            'pasajeros', 'precio', 'maletas', 'imagen', 'request_url',
+        ];
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-06')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->has('vehicles.data', 9)->where('vehicles.total', 11)->where('vehicles.per_page', 9)->where('vehicles.current_page', 1)
+            ->where('vehicles.data', fn (Collection $vehicles): bool => $vehicles->pluck('id')->all() === array_slice($expectedIds, 0, 9))
+            ->where('vehicles.data.0', fn (Collection $vehicle): bool => $vehicle->keys()->all() === $publicFields));
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&page=2')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->has('vehicles.data', 2)->where('vehicles.current_page', 2)
+            ->where('vehicles.data', fn (Collection $vehicles): bool => $vehicles->pluck('id')->all() === array_slice($expectedIds, 9)));
+    }
+
+    public function test_catalog_pagination_preserves_dates_and_vehicle_filters(): void
+    {
+        for ($index = 0; $index < 10; $index++) {
+            $this->vehicle('SUV', 'Automática');
+        }
+        $this->vehicle('SUV', 'Manual');
+
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&transmission=Autom%C3%A1tica&category=SUV&page=2')
+            ->assertOk()->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1)
+            ->where('vehicles.total', 10)->where('vehicles.current_page', 2)
+            ->where('filters.start_date', '2026-10-04')->where('filters.end_date', '2026-10-06')
+            ->where('filters.transmission', 'Automática')->where('filters.category', 'SUV')
+            ->where('vehicles.links', function (Collection $links): bool {
+                $urls = $links->pluck('url')->filter();
+
+                return $urls->isNotEmpty() && $urls->every(function (string $url): bool {
+                    parse_str(parse_url($url, PHP_URL_QUERY) ?? '', $query);
+
+                    return ($query['start_date'] ?? null) === '2026-10-04'
+                        && ($query['end_date'] ?? null) === '2026-10-06'
+                        && ($query['transmission'] ?? null) === 'Automática'
+                        && ($query['category'] ?? null) === 'SUV';
+                });
+            }));
+    }
+
+    public function test_catalog_uses_a_bounded_query_count_for_eager_loaded_vehicle_data(): void
+    {
+        for ($index = 0; $index < 10; $index++) {
+            $this->vehicle();
+        }
+        $queries = [];
+        DB::listen(function (QueryExecuted $query) use (&$queries): void {
+            $queries[] = $query->sql;
+        });
+
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-06')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 9));
+
+        $this->assertLessThanOrEqual(8, count($queries));
     }
 
     public function test_overlapping_reserved_and_active_rentals_block_vehicles(): void
@@ -147,7 +207,7 @@ class VehicleCatalogTest extends TestCase
         }
         $available = $this->vehicle();
         DB::table('rentals')->insert(['vehicle_id' => $available->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-03', 'status' => 'reserved']);
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles', 3));
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 3));
     }
 
     public function test_maintenance_blocks_from_scheduled_date_and_until_explicit_completion(): void
@@ -389,9 +449,9 @@ class VehicleCatalogTest extends TestCase
         $this->travel(2)->days();
 
         $this->assertTrue($rental->fresh()->isOverdue());
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles', 0));
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 0));
         $workflow->closeReservation($rental);
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles', 1));
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1));
     }
 
     public function test_reserved_rental_can_start_on_its_date_and_expired_reservation_can_be_closed(): void
@@ -417,14 +477,14 @@ class VehicleCatalogTest extends TestCase
         $request = $this->pendingRequest('2026-11-01', '2026-11-02');
         DB::table('rentals')->insert(['vehicle_id' => $request->vehicle_id, 'start_date' => '2026-11-01', 'end_date' => '2026-11-02', 'status' => 'reserved']);
         foreach ([['2026-10-04', '2026-10-06', 1], ['2026-10-31', '2026-11-01', 0], ['2026-11-01', '2026-11-02', 0], ['2026-11-02', '2026-11-03', 0], ['2026-11-03', '2026-11-05', 1]] as [$start, $end, $count]) {
-            $this->get('/?start_date='.$start.'&end_date='.$end)->assertInertia(fn (Assert $page) => $page->has('vehicles', $count));
+            $this->get('/?start_date='.$start.'&end_date='.$end)->assertInertia(fn (Assert $page) => $page->has('vehicles.data', $count));
         }
     }
 
     public function test_pending_requests_do_not_block_dates(): void
     {
         $this->pendingRequest();
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06')->assertInertia(fn (Assert $page) => $page->has('vehicles', 1));
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-06')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1));
     }
 
     public function test_vehicle_states_reflect_rentals_and_maintenance_without_blocking_other_ranges(): void

@@ -1,45 +1,77 @@
+import { Link } from "@inertiajs/react";
 import CarCard from "./CarCard";
-function FleetCatalog({ vehicles = [] }) {
+
+function FleetCatalog({ vehicles = { data: [], links: [], total: 0 } }) {
+  const items = vehicles.data ?? [];
+  const total = vehicles.total ?? items.length;
 
   return (
     <section className="mt-12">
-
-      <h2 className="text-3xl font-bold mb-8">
-        Vehículos disponibles
-      </h2>
+      <h2 className="mb-8 text-3xl font-bold">Vehículos disponibles</h2>
 
       <p className="mb-6 text-gray-600" role="status">
-        {vehicles.length} {vehicles.length === 1 ? 'vehículo encontrado' : 'vehículos encontrados'}
+        {total} {total === 1 ? "vehículo encontrado" : "vehículos encontrados"}
       </p>
-      {vehicles.length === 0 && (
+
+      {total === 0 && (
         <div className="rounded-2xl bg-white p-8 text-center text-gray-600 shadow">
           No hay vehículos disponibles con estos filtros. Prueba con otras fechas o características.
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+      {total > 0 && items.length === 0 && (
+        <p className="rounded-2xl bg-white p-8 text-center text-gray-600 shadow">
+          No hay vehículos en esta página.
+        </p>
+      )}
 
-        {vehicles.map((vehiculo) => (
-
-        <CarCard
-            id={vehiculo.id}
-            requestUrl={vehiculo.request_url}
-            key = {vehiculo.id}
-            marca={vehiculo.marca}
-            modelo={vehiculo.modelo}
-            tipo={vehiculo.tipo}
-            anio={vehiculo.anio}
-            combustible={vehiculo.combustible}
-            transmision={vehiculo.transmision}
-            pasajeros={vehiculo.pasajeros}
-            maletas={vehiculo.maletas}
-            precio={vehiculo.precio}
-            imagen={vehiculo.imagen}
-        />
-
-    ))}
+      <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3">
+        {items.map((vehicle) => (
+          <CarCard
+            id={vehicle.id}
+            requestUrl={vehicle.request_url}
+            key={vehicle.id}
+            marca={vehicle.marca}
+            modelo={vehicle.modelo}
+            tipo={vehicle.tipo}
+            anio={vehicle.anio}
+            combustible={vehicle.combustible}
+            transmision={vehicle.transmision}
+            pasajeros={vehicle.pasajeros}
+            maletas={vehicle.maletas}
+            precio={vehicle.precio}
+            imagen={vehicle.imagen}
+          />
+        ))}
       </div>
 
+      {vehicles.last_page > 1 && (
+        <nav aria-label="Páginas del catálogo" className="mt-8 flex flex-wrap justify-center gap-2">
+          {vehicles.links.map((link) => {
+            const label = link.label.includes("Previous")
+              ? "Anterior"
+              : link.label.includes("Next")
+                ? "Siguiente"
+                : link.label;
+            const className = `rounded border px-3 py-2 text-sm ${link.active ? "bg-blue-600 text-white" : "bg-white text-blue-700"} ${link.url ? "hover:bg-blue-50" : "cursor-not-allowed opacity-50"}`;
+
+            return link.url ? (
+              <Link
+                href={link.url}
+                key={link.label}
+                aria-current={link.active ? "page" : undefined}
+                className={className}
+              >
+                {label}
+              </Link>
+            ) : (
+              <span key={link.label} aria-disabled="true" className={className}>
+                {label}
+              </span>
+            );
+          })}
+        </nav>
+      )}
     </section>
   );
 }
