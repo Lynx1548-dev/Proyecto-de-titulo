@@ -464,6 +464,21 @@ class VehicleCatalogTest extends TestCase
         $this->assertDatabaseCount('maintenances', 1);
     }
 
+    public function test_manual_maintenance_rejects_outstanding_reservations(): void
+    {
+        $vehicle = $this->vehicle();
+        DB::table('rentals')->insert(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-10', 'end_date' => '2026-10-12', 'status' => 'reserved']);
+
+        try {
+            app(VehicleMaintenance::class)->start($vehicle, User::factory()->create()->id, ['title' => 'Cambio de aceite', 'end_date' => '2026-10-05']);
+            $this->fail('Maintenance must not start before outstanding reservations are resolved.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('maintenance', $exception->errors());
+        }
+
+        $this->assertDatabaseCount('maintenances', 0);
+    }
+
     public function test_maintenance_panel_schedules_starts_completes_and_preserves_history(): void
     {
         $vehicle = $this->vehicle();
@@ -534,6 +549,40 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame($startedAt, $maintenance->fresh()->started_at->toDateTimeString());
         $service->complete($vehicle, $maintenance);
         Livewire::test(MaintenanceAlerts::class)->assertDontSee('Revisión de frenos');
+    }
+
+    public function test_due_maintenance_waits_for_conflicts_seen_on_another_postgres_connection(): void
+    {
+        $vehicle = $this->vehicle();
+        $service = app(VehicleMaintenance::class);
+        $service->schedule(User::factory()->create()->id, ['vehicle_id' => $vehicle->id, 'title' => 'Revisión', 'due_on' => '2026-10-02']);
+        $maintenance = Maintenance::firstOrFail();
+        $connectionName = 'maintenance_conflict_test';
+        config(['database.connections.'.$connectionName => config('database.connections.pgsql')]);
+
+        try {
+            DB::connection($connectionName)->table('rentals')->insert([
+                'vehicle_id' => $vehicle->id, 'start_date' => '2026-10-02', 'end_date' => '2026-10-03', 'status' => 'reserved',
+            ]);
+            $this->travel(1)->days();
+
+            $this->assertSame(0, $service->activateDue());
+            $this->assertSame('scheduled', $maintenance->fresh()->status);
+            $this->assertSame('Pendiente', $maintenance->fresh()->displayStatus());
+            $this->assertSame('Mantención pendiente', $vehicle->fresh()->operationalStatus());
+            Livewire::test(MaintenanceAlerts::class)->assertSee('Pendiente de inicio');
+            $this->assertFalse(Vehicle::query()->whereKey($vehicle->id)->availableBetween('2026-10-02', '2026-10-03')->exists());
+
+            DB::connection($connectionName)->table('rentals')->where('vehicle_id', $vehicle->id)->update(['status' => 'cancelled']);
+            $this->assertSame(1, $service->activateDue());
+            $this->assertSame('in_progress', $maintenance->fresh()->status);
+            $this->assertSame(0, $service->activateDue());
+
+            $service->complete($vehicle, $maintenance);
+            $this->assertTrue(Vehicle::query()->whereKey($vehicle->id)->availableBetween('2026-10-02', '2026-10-03')->exists());
+        } finally {
+            DB::purge($connectionName);
+        }
     }
 
     public function test_today_maintenance_starts_immediately_and_cancelled_dates_do_not_activate(): void

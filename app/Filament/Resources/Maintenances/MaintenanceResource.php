@@ -40,7 +40,7 @@ class MaintenanceResource extends Resource
             TextColumn::make('due_on')->label('Fecha programada')->date('d/m/Y')->sortable(),
             TextColumn::make('status')->label('Estado')->badge()->formatStateUsing(fn (Maintenance $record) => $record->displayStatus())
                 ->color(fn (Maintenance $record) => match ($record->displayStatus()) {
-                    'Próxima' => 'warning', 'En curso' => 'info', 'Realizada' => 'success', default => 'gray',
+                    'Próxima', 'Pendiente' => 'warning', 'En curso' => 'info', 'Realizada' => 'success', default => 'gray',
                 }),
             TextColumn::make('started_at')->label('Inicio')->dateTime('d/m/Y H:i')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('completed_at')->label('Finalización')->dateTime('d/m/Y H:i')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),

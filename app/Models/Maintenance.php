@@ -21,13 +21,18 @@ class Maintenance extends Model
 
     public function displayStatus(): string
     {
+        $today = now('America/Santiago');
+        $todayDate = $today->toDateString();
+        $threeDaysFromNow = $today->copy()->addDays(3)->toDateString();
+
         return match ($this->status) {
+            'scheduled' => $this->due_on->toDateString() <= $todayDate
+                ? 'Pendiente'
+                : ($this->due_on->toDateString() <= $threeDaysFromNow ? 'Próxima' : 'Programada'),
             'in_progress' => 'En curso',
             'completed' => 'Realizada',
             'cancelled' => 'Cancelada',
-            default => $this->due_on->toDateString() <= now('America/Santiago')->toDateString()
-                ? 'En curso'
-                : ($this->due_on->toDateString() <= now('America/Santiago')->addDays(3)->toDateString() ? 'Próxima' : 'Programada'),
+            default => $this->status,
         };
     }
 }

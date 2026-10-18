@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Maintenance;
 use App\Models\Vehicle;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -12,10 +13,34 @@ class VehicleMaintenance
 {
     public function activateDue(): int
     {
-        return Maintenance::query()->where('status', 'scheduled')
-            ->whereDate('due_on', '<=', now('America/Santiago')->toDateString())
-            ->whereHas('vehicle', fn ($query) => $query->where('is_active', true))
-            ->update(['status' => 'in_progress', 'started_at' => now()]);
+        $today = now('America/Santiago')->toDateString();
+        $dueMaintenances = Maintenance::query()->where('status', 'scheduled')
+            ->whereDate('due_on', '<=', $today)
+            ->whereHas('vehicle', fn (Builder $query) => $query->where('is_active', true))
+            ->orderBy('due_on')->orderBy('id')->get(['id', 'vehicle_id']);
+        $activated = 0;
+
+        foreach ($dueMaintenances as $dueMaintenance) {
+            $activated += DB::transaction(function () use ($dueMaintenance, $today): int {
+                $vehicle = Vehicle::query()->whereKey($dueMaintenance->vehicle_id)->lockForUpdate()->first();
+                $maintenance = Maintenance::query()->whereKey($dueMaintenance->id)->lockForUpdate()->first();
+
+                if (! $vehicle || ! $vehicle->is_active || ! $maintenance || $maintenance->status !== 'scheduled' || $maintenance->due_on->toDateString() > $today) {
+                    return 0;
+                }
+
+                if ($vehicle->maintenances()->where('status', 'in_progress')->exists()
+                    || $this->hasConflictingRental($vehicle, $maintenance->due_on->toDateString())) {
+                    return 0;
+                }
+
+                $maintenance->update(['status' => 'in_progress', 'started_at' => now()]);
+
+                return 1;
+            });
+        }
+
+        return $activated;
     }
 
     public function start(Vehicle $vehicle, int $userId, array $data, ?Maintenance $scheduled = null): void
@@ -31,16 +56,13 @@ class VehicleMaintenance
             if (! $vehicle->is_active) {
                 throw ValidationException::withMessages(['maintenance' => 'Reactiva el vehículo antes de ingresar una mantención.']);
             }
-            if ($vehicle->rentals()->where('status', 'active')->exists() || $vehicle->maintenances()->where('status', 'in_progress')->exists()) {
-                throw ValidationException::withMessages(['maintenance' => 'El vehículo está arrendado o ya tiene una mantención en curso.']);
+            if ($vehicle->maintenances()->where('status', 'in_progress')->exists()
+                || $this->hasConflictingRental($vehicle, now('America/Santiago')->toDateString())) {
+                throw ValidationException::withMessages(['maintenance' => 'El vehículo está arrendado, reservado o ya tiene una mantención en curso.']);
             }
             $end = filled($data['end_date'] ?? null) ? Carbon::parse($data['end_date'])->endOfDay() : null;
             if ($end && $end->lt(now())) {
                 throw ValidationException::withMessages(['maintenance' => 'La fecha estimada de término no puede estar en el pasado.']);
-            }
-            if ($vehicle->rentals()->where('status', 'reserved')->where('end_date', '>=', now('America/Santiago')->toDateString())
-                ->when($end, fn ($query) => $query->where('start_date', '<=', $end->toDateString()))->exists()) {
-                throw ValidationException::withMessages(['maintenance' => 'La mantención se cruza con una reserva. Indica una fecha de término anterior o resuelve la reserva primero.']);
             }
             $attributes = ['vehicle_id' => $vehicle->id, 'user_id' => $userId, 'title' => $data['title'],
                 'description' => $data['description'] ?? null, 'due_on' => now('America/Santiago')->toDateString(),
@@ -69,6 +91,7 @@ class VehicleMaintenance
     public function cancel(Maintenance $maintenance): void
     {
         DB::transaction(function () use ($maintenance) {
+            Vehicle::query()->whereKey($maintenance->vehicle_id)->lockForUpdate()->firstOrFail();
             $maintenance = Maintenance::query()->whereKey($maintenance->id)->lockForUpdate()->firstOrFail();
             if ($maintenance->status !== 'scheduled') {
                 throw ValidationException::withMessages(['maintenance' => 'Solo puedes cancelar mantenimientos programados.']);
@@ -87,5 +110,18 @@ class VehicleMaintenance
             }
             $maintenance->update(['status' => 'completed', 'completed_at' => now()]);
         });
+    }
+
+    private function hasConflictingRental(Vehicle $vehicle, string $blockedFrom): bool
+    {
+        return $vehicle->rentals()->where(function (Builder $rentals) use ($blockedFrom): void {
+            $rentals->where('status', 'active')
+                ->orWhere(function (Builder $rentals) use ($blockedFrom): void {
+                    $rentals->where('status', 'reserved')
+                        ->where(function (Builder $rentals) use ($blockedFrom): void {
+                            $rentals->overdue()->orWhereDate('end_date', '>=', $blockedFrom);
+                        });
+                });
+        })->exists();
     }
 }
