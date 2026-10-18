@@ -66,6 +66,7 @@ class CustomersTest extends TestCase
         Livewire::test(ListCustomers::class)->assertCanSeeTableRecords([$customer])->assertActionDoesNotExist('create');
         $this->assertFalse(CustomerResource::canCreate());
         $this->get('/admin/customers/create')->assertNotFound();
+        $this->get('/admin/customers/9223372036854775808')->assertNotFound();
         $this->get('/admin/customers')->assertOk();
         $this->get('/admin/customers/'.$customer->id)->assertOk();
         $this->get('/admin/customers/'.$customer->id.'/edit')->assertOk();
