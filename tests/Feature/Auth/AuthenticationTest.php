@@ -49,9 +49,10 @@ class AuthenticationTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $response = $this->actingAs($user)->post('/logout');
+        $response = $this->actingAs($user)->withSession(['_token' => 'before-logout', 'private_data' => 'secret'])->post('/logout');
 
         $this->assertGuest();
-        $response->assertRedirect('/');
+        $response->assertRedirect('/')->assertSessionMissing('private_data');
+        $this->assertNotSame('before-logout', session()->token());
     }
 }
