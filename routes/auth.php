@@ -11,14 +11,14 @@ use App\Http\Middleware\EnsureAdministrator;
 use Illuminate\Support\Facades\Route;
 
 Route::get('register', fn () => redirect(EmployeeResource::getUrl('create')))
-    ->middleware(['auth', EnsureAdministrator::class])->name('register');
+    ->middleware(['auth', 'auth.session', EnsureAdministrator::class])->name('register');
 
 Route::get('login', fn () => redirect()->route('filament.admin.auth.login'))->name('login');
 
 Route::get('forgot-password', fn () => redirect()->route('filament.admin.auth.password-reset.request'))
     ->name('password.request');
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::get('verify-email', EmailVerificationPromptController::class)
         ->name('verification.notice');
 

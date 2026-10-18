@@ -2,14 +2,17 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Filament\Auth\Login;
 use App\Models\User;
 use Filament\Auth\Notifications\ResetPassword as ResetPasswordNotification;
 use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
 use Filament\Auth\Pages\PasswordReset\ResetPassword as ResetPasswordPage;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -60,7 +63,8 @@ class PasswordResetTest extends TestCase
     public function test_password_can_be_reset_with_valid_token(): void
     {
         Notification::fake();
-        $user = User::factory()->create();
+        $user = User::factory()->create(['remember_token' => 'old-remember-token']);
+        $rememberToken = $user->remember_token;
 
         Livewire::test(RequestPasswordReset::class)
             ->fillForm(['email' => $user->email])
@@ -76,5 +80,72 @@ class PasswordResetTest extends TestCase
         });
 
         $this->assertTrue(Hash::check('new-password', $user->fresh()->password));
+        $this->assertNotSame($rememberToken, $user->fresh()->remember_token);
+        $this->assertDatabaseMissing('password_reset_tokens', ['email' => $user->email]);
+
+        Livewire::test(Login::class)->fillForm(['email' => $user->email, 'password' => 'new-password'])
+            ->call('authenticate')->assertHasNoFormErrors();
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_valid_reset_revokes_old_sessions_without_affecting_other_users(): void
+    {
+        Notification::fake();
+        config(['session.driver' => 'database']);
+        $user = User::factory()->create(['password' => 'old-password']);
+        $otherUser = User::factory()->create();
+        $firstSession = $this->persistAuthenticatedSession($user);
+        $secondSession = $this->persistAuthenticatedSession($user);
+        $otherSession = $this->persistAuthenticatedSession($otherUser);
+        $this->assertDatabaseHas('sessions', ['id' => $firstSession, 'user_id' => $user->id]);
+        $this->assertDatabaseHas('sessions', ['id' => $secondSession, 'user_id' => $user->id]);
+        $this->assertDatabaseHas('sessions', ['id' => $otherSession, 'user_id' => $otherUser->id]);
+        $token = Password::broker()->createToken($user);
+
+        Livewire::test(ResetPasswordPage::class, ['email' => $user->email, 'token' => $token])
+            ->fillForm(['password' => 'new-password', 'passwordConfirmation' => 'new-password'])
+            ->call('resetPassword')
+            ->assertRedirect(route('filament.admin.auth.login'));
+
+        $this->assertDatabaseMissing('sessions', ['id' => $firstSession]);
+        $this->assertDatabaseMissing('sessions', ['id' => $secondSession]);
+        $this->assertDatabaseHas('sessions', ['id' => $otherSession, 'user_id' => $otherUser->id]);
+
+        $this->withCookie(config('session.cookie'), $firstSession)->get('/profile')->assertRedirect(route('login'));
+        $this->withCookie(config('session.cookie'), $secondSession)->get('/admin')->assertRedirect(route('filament.admin.auth.login'));
+    }
+
+    public function test_invalid_reset_preserves_database_sessions(): void
+    {
+        Notification::fake();
+        config(['session.driver' => 'database']);
+        $user = User::factory()->create(['password' => 'old-password']);
+        $sessionId = $this->persistAuthenticatedSession($user);
+        $originalHash = $user->password;
+
+        Livewire::test(ResetPasswordPage::class, ['email' => $user->email, 'token' => 'invalid-token'])
+            ->fillForm(['password' => 'new-password', 'passwordConfirmation' => 'new-password'])
+            ->call('resetPassword');
+
+        $this->assertDatabaseHas('sessions', ['id' => $sessionId, 'user_id' => $user->id]);
+        $this->assertSame($originalHash, $user->fresh()->password);
+    }
+
+    private function persistAuthenticatedSession(User $user): string
+    {
+        $sessionManager = app('session');
+        $sessionManager->forgetDrivers();
+        Auth::forgetGuards();
+
+        $session = $sessionManager->driver();
+        $session->start();
+        Auth::guard('web')->login($user);
+        $session->save();
+        $sessionId = $session->getId();
+
+        Auth::forgetGuards();
+        $sessionManager->forgetDrivers();
+
+        return $sessionId;
     }
 }

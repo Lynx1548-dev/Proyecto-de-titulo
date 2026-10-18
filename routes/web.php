@@ -12,7 +12,7 @@ Route::get('/', [VehicleCatalogController::class, 'index'])->name('home');
 Route::get('/solicitud/{vehicle}', [VehicleCatalogController::class, 'requestRental'])->name('rental.request');
 Route::post('/solicitud/{vehicle}', [ReservationRequestController::class, 'store'])->middleware(['signed', 'throttle:10,1']);
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::post('/session/activity', fn () => response()->noContent())->name('session.activity');
     Route::post('/session/idle-logout', function (Request $request) {
         Auth::logout();

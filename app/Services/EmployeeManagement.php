@@ -15,9 +15,7 @@ class EmployeeManagement
             $employee = User::query()->whereKey($employee->id)->lockForUpdate()->firstOrFail();
             abort_unless($employee->role === 'employee', 403);
             $employee->forceFill(['is_active' => false, 'remember_token' => null])->save();
-            if (config('session.driver') === 'database') {
-                DB::table(config('session.table', 'sessions'))->where('user_id', $employee->id)->delete();
-            }
+            app(SessionRevoker::class)->revoke($employee);
         });
     }
 }
