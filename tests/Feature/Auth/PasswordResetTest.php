@@ -135,16 +135,20 @@ class PasswordResetTest extends TestCase
     {
         $sessionManager = app('session');
         $sessionManager->forgetDrivers();
-        Auth::forgetGuards();
-
         $session = $sessionManager->driver();
+        app()->instance('session.store', $session);
+        Auth::forgetGuards();
+        app()->forgetInstance('auth.driver');
+
         $session->start();
         Auth::guard('web')->login($user);
         $session->save();
         $sessionId = $session->getId();
 
         Auth::forgetGuards();
+        app()->forgetInstance('auth.driver');
         $sessionManager->forgetDrivers();
+        app()->instance('session.store', $sessionManager->driver());
 
         return $sessionId;
     }
