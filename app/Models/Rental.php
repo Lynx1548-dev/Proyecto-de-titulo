@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -24,6 +25,16 @@ class Rental extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class)->withTrashed();
+    }
+
+    public function scopeOverdue(Builder $query): Builder
+    {
+        $today = now('America/Santiago')->toDateString();
+
+        return $query->where(function (Builder $query) use ($today): void {
+            $query->where(fn (Builder $query) => $query->where('status', 'reserved')->whereDate('start_date', '<', $today))
+                ->orWhere(fn (Builder $query) => $query->where('status', 'active')->whereDate('end_date', '<', $today));
+        });
     }
 
     public function isOverdue(): bool

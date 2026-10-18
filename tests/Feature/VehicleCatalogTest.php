@@ -47,7 +47,7 @@ class VehicleCatalogTest extends TestCase
         foreach (['0001_01_01_000000_create_users_table.php', '2026_09_29_030050_create_brands_table.php', '2026_09_29_030058_create_vehicle_categories_table.php', '2026_09_29_030107_create_vehicle_models_table.php'] as $migration) {
             (require database_path('migrations/'.$migration))->up();
         }
-        // Isolated SQLite fixtures: production migrations add PostgreSQL CHECK constraints.
+        // Manual fixtures avoid the PostgreSQL CHECK constraints in the full migrations.
         Schema::create('vehicle_versions', function (Blueprint $table) {
             $table->id();
             $table->foreignId('vehicle_model_id')->constrained();
@@ -150,15 +150,26 @@ class VehicleCatalogTest extends TestCase
         $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles', 3));
     }
 
-    public function test_maintenance_status_does_not_replace_the_rental_period_filter(): void
+    public function test_maintenance_blocks_from_scheduled_date_and_until_explicit_completion(): void
     {
-        foreach (['scheduled', 'in_progress', 'completed', 'cancelled'] as $status) {
-            $vehicle = $this->vehicle();
-            DB::table('maintenances')->insert(['vehicle_id' => $vehicle->id, 'status' => $status, 'blocked_from' => '2026-10-04 12:00:00', 'blocked_until' => '2026-10-05 12:00:00']);
-        }
-        $vehicle = $this->vehicle();
-        DB::table('maintenances')->insert(['vehicle_id' => $vehicle->id, 'status' => 'in_progress']);
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles', 5));
+        $scheduled = $this->vehicle();
+        DB::table('maintenances')->insert(['vehicle_id' => $scheduled->id, 'status' => 'scheduled', 'due_on' => '2026-10-05']);
+        $ongoingWithEstimate = $this->vehicle();
+        DB::table('maintenances')->insert(['vehicle_id' => $ongoingWithEstimate->id, 'status' => 'in_progress', 'blocked_from' => '2026-10-01 12:00:00', 'blocked_until' => '2026-10-02 12:00:00']);
+        $ongoingWithoutEstimate = $this->vehicle();
+        DB::table('maintenances')->insert(['vehicle_id' => $ongoingWithoutEstimate->id, 'status' => 'in_progress']);
+        $completed = $this->vehicle();
+        DB::table('maintenances')->insert(['vehicle_id' => $completed->id, 'status' => 'completed', 'due_on' => '2026-10-05']);
+        $cancelled = $this->vehicle();
+        DB::table('maintenances')->insert(['vehicle_id' => $cancelled->id, 'status' => 'cancelled', 'due_on' => '2026-10-05']);
+
+        $this->assertTrue(Vehicle::query()->whereKey($scheduled->id)->availableBetween('2026-10-04', '2026-10-04')->exists());
+        $this->assertFalse(Vehicle::query()->whereKey($scheduled->id)->availableBetween('2026-10-04', '2026-10-05')->exists());
+        $this->assertFalse(Vehicle::query()->whereKey($scheduled->id)->availableBetween('2026-10-06', '2026-10-07')->exists());
+        $this->assertFalse(Vehicle::query()->whereKey($ongoingWithEstimate->id)->availableBetween('2026-10-10', '2026-10-12')->exists());
+        $this->assertFalse(Vehicle::query()->whereKey($ongoingWithoutEstimate->id)->availableBetween('2026-10-10', '2026-10-12')->exists());
+        $this->assertTrue(Vehicle::query()->whereKey($completed->id)->availableBetween('2026-10-10', '2026-10-12')->exists());
+        $this->assertTrue(Vehicle::query()->whereKey($cancelled->id)->availableBetween('2026-10-10', '2026-10-12')->exists());
     }
 
     public function test_invalid_dates_are_rejected(): void
@@ -236,6 +247,27 @@ class VehicleCatalogTest extends TestCase
         DB::table('rentals')->insert(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'reserved']);
         $this->post($url, $this->contact())->assertSessionHasErrors('availability');
         $this->assertDatabaseCount('reservation_requests', 0);
+    }
+
+    public function test_scheduled_maintenance_blocks_public_requests_and_later_staff_approval(): void
+    {
+        $submissionVehicle = $this->vehicle();
+        DB::table('maintenances')->insert(['vehicle_id' => $submissionVehicle->id, 'status' => 'scheduled', 'due_on' => '2026-10-05']);
+        $this->post($this->requestUrl($submissionVehicle->id), $this->contact())->assertSessionHasErrors('availability');
+        $this->assertDatabaseCount('reservation_requests', 0);
+
+        $request = $this->pendingRequest();
+        DB::table('maintenances')->insert(['vehicle_id' => $request->vehicle_id, 'status' => 'scheduled', 'due_on' => '2026-10-05']);
+        try {
+            app(RentalWorkflow::class)->approve($request, User::factory()->create()->id);
+            $this->fail('Approval must fail when a scheduled maintenance overlaps the requested period.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('workflow', $exception->errors());
+        }
+
+        $this->assertSame('pending', $request->fresh()->status);
+        $this->assertDatabaseCount('customers', 0);
+        $this->assertDatabaseCount('rentals', 0);
     }
 
     public function test_requests_can_be_read_in_filament(): void
@@ -339,7 +371,7 @@ class VehicleCatalogTest extends TestCase
         $rental = app(RentalWorkflow::class)->approve($request, $user->id);
         $this->travel(3)->days();
         $this->assertSame('Atrasado', $rental->displayStatus());
-        $this->assertTrue(Vehicle::query()->whereKey($request->vehicle_id)->availableBetween('2026-10-04', '2026-10-05')->exists());
+        $this->assertFalse(Vehicle::query()->whereKey($request->vehicle_id)->availableBetween('2026-10-04', '2026-10-05')->exists());
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         Livewire::test(ListRentals::class)->callTableAction('complete', $rental)->assertHasNoActionErrors();
         $this->assertSame('completed', $rental->fresh()->status);
@@ -347,6 +379,19 @@ class VehicleCatalogTest extends TestCase
         Livewire::test(ListRentals::class)->assertCanNotSeeTableRecords([$rental]);
         Livewire::test(RentalHistory::class)->assertCanSeeTableRecords([$rental]);
         $this->assertTrue(Vehicle::query()->whereKey($request->vehicle_id)->availableBetween('2026-10-04', '2026-10-05')->exists());
+    }
+
+    public function test_overdue_reservation_blocks_the_catalog_until_closed(): void
+    {
+        $request = $this->pendingRequest('2026-10-02', '2026-10-03');
+        $workflow = app(RentalWorkflow::class);
+        $rental = $workflow->approve($request, User::factory()->create()->id);
+        $this->travel(2)->days();
+
+        $this->assertTrue($rental->fresh()->isOverdue());
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles', 0));
+        $workflow->closeReservation($rental);
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles', 1));
     }
 
     public function test_reserved_rental_can_start_on_its_date_and_expired_reservation_can_be_closed(): void

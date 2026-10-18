@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Facades\DB;
 
 class Vehicle extends Model
 {
@@ -61,23 +60,33 @@ class Vehicle extends Model
     public function scopeAvailableBetween(Builder $query, string $startDate, string $endDate): Builder
     {
         return $query->where('is_active', true)
-            ->whereNotExists(function ($query) use ($startDate, $endDate) {
-                $query->select(DB::raw(1))->from('rentals')->whereColumn('rentals.vehicle_id', 'vehicles.id')
-                    ->whereIn('status', ['reserved', 'active'])
-                    ->where('start_date', '<=', $endDate)->where('end_date', '>=', $startDate);
+            ->whereDoesntHave('rentals', function (Builder $rentals) use ($startDate, $endDate): void {
+                $rentals->whereIn('status', ['reserved', 'active'])
+                    ->where(function (Builder $conflicts) use ($startDate, $endDate): void {
+                        $conflicts->overdue()
+                            ->orWhere(function (Builder $period) use ($startDate, $endDate): void {
+                                $period->where('start_date', '<=', $endDate)
+                                    ->where('end_date', '>=', $startDate);
+                            });
+                    });
+            })
+            ->whereDoesntHave('maintenances', function (Builder $maintenances) use ($endDate): void {
+                $maintenances->where('status', 'in_progress')
+                    ->orWhere(function (Builder $maintenances) use ($endDate): void {
+                        $maintenances->where('status', 'scheduled')
+                            ->whereDate('due_on', '<=', $endDate);
+                    });
             });
     }
 
     public function scopeWithOperationalStatus(Builder $query): Builder
     {
-        $today = now('America/Santiago');
+        $today = now('America/Santiago')->toDateString();
 
         return $query->withExists([
             'rentals as currently_rented' => fn ($query) => $query->where('status', 'active'),
-            'maintenances as currently_maintained' => fn ($query) => $query->where('status', 'in_progress')
-                ->orWhere(fn ($query) => $query->where('status', 'scheduled')->whereDate('due_on', '<=', $today->toDateString()))
-                ->orWhere(fn ($query) => $query->where('status', 'scheduled')
-                    ->where('blocked_from', '<=', $today->copy()->endOfDay())->where('blocked_until', '>=', $today->copy()->startOfDay())),
+            'maintenances as currently_maintained' => fn ($query) => $query->where('status', 'in_progress'),
+            'maintenances as maintenance_pending' => fn ($query) => $query->where('status', 'scheduled')->whereDate('due_on', '<=', $today),
         ]);
     }
 
@@ -92,7 +101,7 @@ class Vehicle extends Model
             return $status?->operationalStatus() ?? 'Disponible';
         }
 
-        return $this->currently_maintained ? 'En mantención' : ($this->currently_rented ? 'Arrendado' : 'Disponible');
+        return $this->currently_maintained ? 'En mantención' : ($this->currently_rented ? 'Arrendado' : ($this->maintenance_pending ? 'Mantención pendiente' : 'Disponible'));
     }
 
     public function rentals(): HasMany
