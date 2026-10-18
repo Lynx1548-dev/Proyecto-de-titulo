@@ -45,7 +45,7 @@ class ReservationRequestController extends Controller
             'direccion.string' => 'Ingresa una dirección válida.',
         ]);
 
-        $reservation = DB::transaction(function () use ($vehicle, $period, $contact) {
+        DB::transaction(function () use ($vehicle, $period, $contact): void {
             Vehicle::query()->whereKey($vehicle->id)->lockForUpdate()->firstOrFail();
 
             if (! Vehicle::query()->whereKey($vehicle->id)->availableBetween($period['start_date'], $period['end_date'])->exists()) {
@@ -60,13 +60,17 @@ class ReservationRequestController extends Controller
             $existing = ReservationRequest::query()->where($identity)
                 ->whereDate('start_date', $period['start_date'])->whereDate('end_date', $period['end_date'])->first();
 
-            return $existing ?? ReservationRequest::create($identity + $period + [
+            if ($existing) {
+                return;
+            }
+
+            ReservationRequest::create($identity + $period + [
                 'contact_first_name' => $contact['nombre'], 'contact_last_name' => $contact['apellido'],
                 'contact_email' => $contact['correo'], 'contact_phone' => $contact['telefono'],
                 'contact_address' => $contact['direccion'] ?? null,
             ]);
         });
 
-        return redirect()->route('home', $period)->with('success', 'Solicitud #'.$reservation->id.' recibida. Nuestro equipo la revisará y se pondrá en contacto contigo.');
+        return redirect()->route('home', $period)->with('success', 'Solicitud recibida. Nuestro equipo la revisará y se pondrá en contacto contigo.');
     }
 }

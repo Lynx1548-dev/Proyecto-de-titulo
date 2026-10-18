@@ -184,15 +184,38 @@ class VehicleCatalogTest extends TestCase
         $vehicle = $this->vehicle();
         $url = $this->requestUrl($vehicle->id);
         $contact = $this->contact() + ['start_date' => '2026-12-01', 'end_date' => '2026-12-10', 'status' => 'approved'];
-        $this->post($url, $contact)->assertRedirect()->assertSessionHas('success');
-        $this->post($url, $contact)->assertRedirect();
+        $duplicateContact = $contact;
+        $duplicateContact['nombre'] = 'Carlos';
+        $duplicateContact['apellido'] = 'Soto';
+        $duplicateContact['correo'] = 'carlos@example.com';
+        $duplicateContact['telefono'] = '+56 9 9876 5432';
+        $duplicateContact['direccion'] = 'Otra dirección';
+        $confirmation = 'Solicitud recibida. Nuestro equipo la revisará y se pondrá en contacto contigo.';
+
+        $this->post($url, $contact)->assertRedirect()->assertSessionHas('success', $confirmation);
+        $this->post($url, $duplicateContact)->assertRedirect()->assertSessionHas('success', $confirmation);
+
         $this->assertDatabaseCount('reservation_requests', 1);
         $this->assertDatabaseHas('reservation_requests', [
-            'vehicle_id' => $vehicle->id, 'contact_first_name' => 'Ana', 'contact_email' => 'ana@example.com',
+            'vehicle_id' => $vehicle->id, 'contact_first_name' => 'Ana', 'contact_last_name' => 'Pérez',
+            'contact_email' => 'ana@example.com', 'contact_phone' => '+56 9 1234 5678',
             'contact_rut' => '123456789', 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'pending',
             'resolved_by_user_id' => null, 'resolved_at' => null,
             'contact_address' => 'Av. República 123, Limache',
         ]);
+    }
+
+    public function test_request_submissions_remain_rate_limited(): void
+    {
+        $vehicle = $this->vehicle();
+        $url = $this->requestUrl($vehicle->id);
+
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $this->post($url, $this->contact())->assertRedirect();
+        }
+
+        $this->post($url, $this->contact())->assertTooManyRequests();
+        $this->assertDatabaseCount('reservation_requests', 1);
     }
 
     public function test_altered_or_expired_period_links_are_rejected(): void
