@@ -20,6 +20,8 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - You must follow all existing code conventions used in this application. When creating or editing a file, check sibling files for the correct structure, approach, and naming.
 - Use descriptive names for variables and methods. For example, `isRegisteredForDiscounts`, not `discount()`.
 - Check for existing components to reuse before writing a new one.
+- Prioritize readable, maintainable code that can scale with expected use; avoid premature abstractions or optimizations without evidence.
+- Keep commits focused: group related changes and separate independent concerns; never absorb unrelated staged changes without explicit approval.
 
 ## Verification Scripts
 
