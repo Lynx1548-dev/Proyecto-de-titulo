@@ -50,6 +50,7 @@ boost.json
 .github/copilot-instructions.md
 
 # Local AI-generated remediation and review notes
+AVANCE_REMEDIACION.md
 ISSUES_REMEDIACION_GITHUB.md
 PLAN_REMEDIACION_LARAVEL.md
 REVISION_LARAVEL_Y_INSTALACION_MAC.md
