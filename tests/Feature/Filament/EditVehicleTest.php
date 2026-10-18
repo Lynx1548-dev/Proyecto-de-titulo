@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Filament;
 
+use App\Filament\Resources\Vehicles\Pages\CreateVehicle;
 use App\Filament\Resources\Vehicles\Pages\EditVehicle;
 use App\Filament\Resources\Vehicles\Pages\ListVehicles;
 use App\Filament\Resources\Vehicles\VehicleResource;
@@ -13,9 +14,11 @@ use App\Models\VehicleModel;
 use App\Models\VehicleVersion;
 use Filament\Facades\Filament;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class EditVehicleTest extends TestCase
@@ -77,9 +80,131 @@ class EditVehicleTest extends TestCase
             $table->timestamp('blocked_until')->nullable();
         });
 
-        Storage::fake('public');
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->create());
+    }
+
+    public static function supportedRasterPhotos(): array
+    {
+        return [
+            'JPEG' => ['photo.jpg'],
+            'PNG' => ['photo.png'],
+            'WebP' => ['photo.webp'],
+        ];
+    }
+
+    #[DataProvider('supportedRasterPhotos')]
+    public function test_create_stores_supported_raster_photo_with_generated_name(string $filename): void
+    {
+        Storage::fake('public');
+        $photo = UploadedFile::fake()->image($filename);
+
+        Livewire::test(CreateVehicle::class)
+            ->fillForm($this->vehicleCreateForm($photo))
+            ->call('create')
+            ->assertHasNoFormErrors()
+            ->assertRedirect(VehicleResource::getUrl('index'));
+
+        $storedPath = Vehicle::query()->where('license_plate', 'ZXCV12')->firstOrFail()->image;
+
+        $this->assertStringStartsWith('vehicles/', $storedPath);
+        $this->assertNotSame($filename, basename($storedPath));
+        $this->assertSame(pathinfo($filename, PATHINFO_EXTENSION), pathinfo($storedPath, PATHINFO_EXTENSION));
+        $this->assertTrue(Storage::disk('public')->exists($storedPath));
+    }
+
+    public static function unsupportedPhotoContents(): array
+    {
+        return [
+            'SVG' => ['photo.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'],
+            'HTML disguised as PNG' => ['photo.png', '<!doctype html><script>alert(1)</script>'],
+        ];
+    }
+
+    #[DataProvider('unsupportedPhotoContents')]
+    public function test_svg_and_non_image_content_are_rejected(string $filename, string $content): void
+    {
+        Storage::fake('public');
+        $photo = UploadedFile::fake()->createWithContent($filename, $content);
+        $photo->mimeType(mime_content_type($photo->getPathname()));
+
+        Livewire::test(CreateVehicle::class)
+            ->fillForm($this->vehicleCreateForm($photo))
+            ->call('create')
+            ->assertHasFormErrors(['image']);
+
+        $this->assertSame(0, Vehicle::query()->count());
+        $this->assertSame([], Storage::disk('public')->allFiles('vehicles'));
+    }
+
+    public static function unsafePhotoExtensions(): array
+    {
+        return [
+            'HTML' => ['photo.html'],
+            'PHP' => ['photo.php'],
+        ];
+    }
+
+    #[DataProvider('unsafePhotoExtensions')]
+    public function test_photo_with_unapproved_extension_is_rejected(string $filename): void
+    {
+        Storage::fake('public');
+        $photo = UploadedFile::fake()->image($filename);
+
+        Livewire::test(CreateVehicle::class)
+            ->fillForm($this->vehicleCreateForm($photo))
+            ->call('create')
+            ->assertHasFormErrors(['image']);
+
+        $this->assertSame(0, Vehicle::query()->count());
+    }
+
+    public function test_photo_over_five_megabytes_is_rejected(): void
+    {
+        Storage::fake('public');
+        $photo = UploadedFile::fake()->image('large.jpg')->size(5121);
+
+        Livewire::test(CreateVehicle::class)
+            ->fillForm($this->vehicleCreateForm($photo))
+            ->call('create')
+            ->assertHasFormErrors(['image']);
+
+        $this->assertSame(0, Vehicle::query()->count());
+    }
+
+    public function test_existing_svg_path_can_be_preserved_when_editing_other_fields(): void
+    {
+        Storage::fake('public');
+        $vehicle = $this->createVehicle();
+        $existingPath = 'vehicles/legacy.svg';
+        Storage::disk('public')->put($existingPath, '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+        $vehicle->update(['image' => $existingPath]);
+
+        Livewire::test(EditVehicle::class, ['record' => $vehicle->id])
+            ->fillForm(['daily_rate' => 45000])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame($existingPath, $vehicle->fresh()->image);
+        $this->assertTrue(Storage::disk('public')->exists($existingPath));
+    }
+
+    public function test_edit_rejects_referencing_another_vehicle_image(): void
+    {
+        Storage::fake('public');
+        $vehicle = $this->createVehicle();
+        $originalPath = 'vehicles/current.png';
+        $otherPath = 'vehicles/other.png';
+        Storage::disk('public')->put($originalPath, UploadedFile::fake()->image('current.png')->get());
+        Storage::disk('public')->put($otherPath, UploadedFile::fake()->image('other.png')->get());
+        $vehicle->update(['image' => $originalPath]);
+
+        Livewire::test(EditVehicle::class, ['record' => $vehicle->id])
+            ->fillForm(['image' => [$otherPath]])
+            ->call('save')
+            ->assertHasFormErrors(['image']);
+
+        $this->assertSame($originalPath, $vehicle->fresh()->image);
     }
 
     public function test_edit_form_loads_related_vehicle_data(): void
@@ -210,6 +335,24 @@ class EditVehicleTest extends TestCase
             ->assertSet('paginators.page', 1)
             ->assertSee('ABCD12')
             ->assertDontSee('TEST0');
+    }
+
+    private function vehicleCreateForm(UploadedFile $image): array
+    {
+        return [
+            'brand' => 'Hyundai',
+            'model' => 'Elantra',
+            'category' => 'Sedán',
+            'year' => 2024,
+            'license_plate' => 'ZXCV12',
+            'transmission' => 'Manual',
+            'fuel_type' => 'Gasolina',
+            'passenger_capacity' => 5,
+            'luggage_capacity' => 3,
+            'daily_rate' => 50000,
+            'is_disabled' => false,
+            'image' => $image,
+        ];
     }
 
     private function createVehicle(): Vehicle

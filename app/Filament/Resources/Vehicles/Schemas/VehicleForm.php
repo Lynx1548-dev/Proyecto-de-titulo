@@ -68,13 +68,17 @@ class VehicleForm
                         FileUpload::make('image')
                             ->label('Fotografía')
                             ->image()
+                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                            ->rule('image')
+                            ->rule('extensions:jpg,jpeg,png,webp')
                             ->imageEditor()
                             ->imagePreviewHeight('220')
                             ->maxSize(5120)
-                            ->helperText('Imagen de hasta 5 MB.')
+                            ->helperText('JPEG, PNG o WebP de hasta 5 MB.')
                             ->directory('vehicles')
                             ->disk('public')
                             ->visibility('public')
+                            ->preventFilePathTampering()
                             ->required(fn (string $operation): bool => $operation === 'create'),
                     ]),
 
