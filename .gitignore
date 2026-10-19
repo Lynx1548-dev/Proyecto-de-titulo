@@ -55,6 +55,9 @@ ISSUES_REMEDIACION_GITHUB.md
 PLAN_REMEDIACION_LARAVEL.md
 REVISION_LARAVEL_Y_INSTALACION_MAC.md
 
+# Local thesis report
+/Parada_Vicente_Saavedra_Daniel_20_Noviembre_2026.docx(1).md
+
 # Local-only development fixtures
 /database/seeders/DevelopmentSeeder.php
 /tests/Feature/DatabaseSeederTest.php
