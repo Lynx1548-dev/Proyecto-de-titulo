@@ -843,6 +843,7 @@ class VehicleCatalogTest extends TestCase
         Livewire::test(ListMaintenances::class)->assertCanSeeTableRecords([$maintenance])
             ->searchTable('toyota')->assertCanSeeTableRecords([$maintenance]);
         $this->travel(2)->days();
+        $this->get('/admin/rentals')->assertOk();
         Livewire::test(MaintenanceAlerts::class)->assertSee('En mantención')->assertSee('Cambio de aceite');
         $this->assertDatabaseCount('maintenances', 1);
         $this->assertSame('En curso', $maintenance->fresh()->displayStatus());
@@ -853,6 +854,31 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame('Disponible', $vehicle->operationalStatus());
         Livewire::test(ListMaintenances::class)->assertCanNotSeeTableRecords([$maintenance]);
         Livewire::test(MaintenanceHistory::class)->assertCanSeeTableRecords([$maintenance]);
+    }
+
+    public function test_admin_maintenance_alerts_only_run_due_activation_once_per_page_load(): void
+    {
+        $vehicle = $this->vehicle();
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $maintenance = Maintenance::create([
+            'vehicle_id' => $vehicle->id,
+            'user_id' => $user->id,
+            'title' => 'Mantención vencida',
+            'due_on' => now('America/Santiago')->subDay()->toDateString(),
+            'status' => 'scheduled',
+        ]);
+        $activationQueries = 0;
+        DB::listen(function (QueryExecuted $query) use (&$activationQueries): void {
+            if (str_starts_with($query->sql, 'select "id", "vehicle_id" from "maintenances"')) {
+                $activationQueries++;
+            }
+        });
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user)->get('/admin/rentals')->assertOk();
+
+        $this->assertSame(1, $activationQueries);
+        $this->assertSame('in_progress', $maintenance->fresh()->status);
     }
 
     public function test_maintenance_cancellation_and_disabled_vehicle_guard(): void
