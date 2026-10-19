@@ -21,6 +21,8 @@ class ReservationRequestStatusMail extends Mailable implements ShouldQueue
 
     public const REJECTED = 'rejected';
 
+    public const EXPIRED = 'expired';
+
     public int $tries = 3;
 
     public array $backoff = [30, 120, 300];
@@ -36,6 +38,7 @@ class ReservationRequestStatusMail extends Mailable implements ShouldQueue
             self::RECEIVED => 'Solicitud de arriendo recibida',
             self::APPROVED => 'Solicitud de arriendo aprobada',
             self::REJECTED => 'Solicitud de arriendo rechazada',
+            self::EXPIRED => 'No se ha aprobado su solicitud',
             default => throw new InvalidArgumentException('Estado de notificación de solicitud no válido.'),
         });
     }
@@ -46,6 +49,7 @@ class ReservationRequestStatusMail extends Mailable implements ShouldQueue
             self::RECEIVED => ['Solicitud recibida', 'Hemos recibido tu solicitud y está pendiente de revisión. Nuestro equipo se pondrá en contacto contigo.'],
             self::APPROVED => ['Solicitud aprobada', 'Tu solicitud fue aprobada. El equipo se pondrá en contacto contigo para coordinar los siguientes pasos.'],
             self::REJECTED => ['Solicitud rechazada', 'No fue posible aprobar tu solicitud. A continuación encontrarás el motivo informado por nuestro equipo.'],
+            self::EXPIRED => ['No se ha aprobado su solicitud', 'El plazo de respuesta venció. Si todavía necesitas el vehículo, envía una nueva solicitud con fechas vigentes.'],
             default => throw new InvalidArgumentException('Estado de notificación de solicitud no válido.'),
         };
 
@@ -55,7 +59,7 @@ class ReservationRequestStatusMail extends Mailable implements ShouldQueue
                 'heading' => $heading,
                 'message' => $message,
                 'request' => $this->reservationRequest,
-                'rejectionReason' => $this->event === self::REJECTED ? $this->reservationRequest->rejection_reason : null,
+                'rejectionReason' => in_array($this->event, [self::REJECTED, self::EXPIRED], true) ? $this->reservationRequest->rejection_reason : null,
             ],
         );
     }

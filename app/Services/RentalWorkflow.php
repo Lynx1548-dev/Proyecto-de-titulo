@@ -38,7 +38,7 @@ class RentalWorkflow
                 'start_date' => $request->start_date->toDateString(), 'end_date' => $request->end_date->toDateString(),
                 'agreed_daily_rate' => $vehicle->daily_rate, 'discount' => 0, 'status' => $active ? 'active' : 'reserved',
                 'delivered_at' => $active ? now() : null]);
-            $request->update(['status' => 'approved', 'resolved_by_user_id' => $userId, 'resolved_at' => now(), 'rejection_reason' => null]);
+            $request->update(['status' => 'approved', 'resolved_by_user_id' => $userId, 'resolved_at' => now(), 'resolution_source' => 'manual', 'rejection_reason' => null]);
             Mail::to($request->contact_email)->queue(new ReservationRequestStatusMail($request, ReservationRequestStatusMail::APPROVED));
 
             return $rental;
@@ -51,7 +51,7 @@ class RentalWorkflow
             $request = ReservationRequest::query()->whereKey($request->id)->lockForUpdate()->firstOrFail();
             $this->ensure($request->status === 'pending', 'Esta solicitud ya fue resuelta.');
             $this->ensure(trim($reason) !== '', 'Indica el motivo de rechazo.');
-            $request->update(['status' => 'rejected', 'resolved_by_user_id' => $userId, 'resolved_at' => now(), 'rejection_reason' => trim($reason)]);
+            $request->update(['status' => 'rejected', 'resolved_by_user_id' => $userId, 'resolved_at' => now(), 'resolution_source' => 'manual', 'rejection_reason' => trim($reason)]);
             Mail::to($request->contact_email)->queue(new ReservationRequestStatusMail($request, ReservationRequestStatusMail::REJECTED));
         });
     }
