@@ -60,6 +60,55 @@ class EditVehicleTest extends TestCase
         $this->assertTrue(Storage::disk('public')->exists($storedPath));
     }
 
+    public function test_vehicle_created_in_filament_opens_and_saves_unchanged(): void
+    {
+        Storage::fake('public');
+        $photo = UploadedFile::fake()->image('elantra.jpg');
+
+        Livewire::test(CreateVehicle::class)
+            ->fillForm($this->vehicleCreateForm($photo))
+            ->call('create')
+            ->assertHasNoFormErrors()
+            ->assertRedirect(VehicleResource::getUrl('index'));
+
+        $vehicle = Vehicle::query()->where('license_plate', 'ZXCV12')->firstOrFail();
+        $imagePath = $vehicle->image;
+        $versionId = $vehicle->vehicle_version_id;
+        $editUrl = VehicleResource::getUrl('edit', ['record' => $vehicle->id]);
+
+        $this->get($editUrl)->assertOk();
+
+        Livewire::test(EditVehicle::class, ['record' => $vehicle->id])
+            ->assertSuccessful()
+            ->assertFormSet([
+                'brand' => 'Hyundai',
+                'model' => 'Elantra',
+                'category' => 'Sedán',
+                'year' => 2024,
+                'license_plate' => 'ZXCV12',
+                'transmission' => 'Manual',
+                'fuel_type' => 'Gasolina',
+                'passenger_capacity' => 5,
+                'luggage_capacity' => 3,
+                'daily_rate' => '50000',
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertRedirect(VehicleResource::getUrl('index'));
+
+        $vehicle = $vehicle->fresh();
+        $this->assertModelExists($vehicle);
+        $this->assertSame('ZXCV12', $vehicle->license_plate);
+        $this->assertSame(2024, $vehicle->year);
+        $this->assertSame('50000.00', $vehicle->daily_rate);
+        $this->assertSame($versionId, $vehicle->vehicle_version_id);
+        $this->assertSame('Hyundai', $vehicle->vehicleVersion->vehicleModel->brand->name);
+        $this->assertSame('Elantra', $vehicle->vehicleVersion->vehicleModel->name);
+        $this->assertSame('Sedán', $vehicle->vehicleVersion->vehicleModel->vehicleCategory->name);
+        $this->assertSame($imagePath, $vehicle->image);
+        $this->assertTrue(Storage::disk('public')->exists($imagePath));
+    }
+
     public static function unsupportedPhotoContents(): array
     {
         return [
