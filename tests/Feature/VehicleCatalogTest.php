@@ -739,10 +739,17 @@ class VehicleCatalogTest extends TestCase
         $hatchback = $this->vehicle('Hatchback');
         $ana = Customer::create(['rut' => '123456789', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'ana@example.com']);
         $juan = Customer::create(['rut' => '987654321', 'first_name' => 'Juan', 'last_name' => 'Soto', 'email' => 'juan@example.com']);
-        foreach ([['2026-10-01', 'active'], ['2026-10-15', 'completed'], ['2026-10-31', 'completed'], ['2026-10-10', 'reserved'], ['2026-10-11', 'cancelled'], ['2026-09-30', 'completed'], ['2026-11-01', 'active']] as [$date, $status]) {
-            $this->rental(['vehicle_id' => $suv->id, 'customer_id' => $ana->id, 'start_date' => $date, 'end_date' => '2026-11-03', 'status' => $status]);
+        foreach ([
+            ['2026-10-01', 'active', 100000, 0], ['2026-10-15', 'completed', 40000, 10000],
+            ['2026-10-31', 'completed', 35000, 5000], ['2026-10-10', 'reserved', 80000, 15000],
+            ['2026-10-11', 'cancelled', 90000, 25000], ['2026-09-30', 'completed', 60000, 10000],
+            ['2026-11-01', 'active', 70000, 0],
+        ] as [$date, $status, $rate, $discount]) {
+            $this->rental(['vehicle_id' => $suv->id, 'customer_id' => $ana->id, 'start_date' => $date,
+                'end_date' => '2026-11-03', 'status' => $status, 'agreed_daily_rate' => $rate, 'discount' => $discount]);
         }
-        $this->rental(['vehicle_id' => $hatchback->id, 'customer_id' => $juan->id, 'start_date' => '2026-10-03', 'end_date' => '2026-10-05', 'status' => 'completed']);
+        $this->rental(['vehicle_id' => $hatchback->id, 'customer_id' => $juan->id, 'start_date' => '2026-10-03',
+            'end_date' => '2026-10-05', 'status' => 'completed', 'agreed_daily_rate' => 25000, 'discount' => 20000]);
         $ana->delete();
         $suv->update(['is_active' => false]);
         DB::enableQueryLog();
@@ -755,9 +762,14 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame($suv->id, $report['vehicles'][0]['id']);
         $this->assertSame(3, $report['vehicles'][0]['count']);
         $this->assertStringContainsString($suv->license_plate, $report['vehicles'][0]['label']);
+        $this->assertSame($hatchback->id, $report['vehicles'][1]['id']);
+        $this->assertSame(1, $report['vehicles'][1]['count']);
         $this->assertSame(['name' => 'SUV', 'count' => 3, 'percentage' => 75.0], $report['categories'][0]);
+        $this->assertSame(['name' => 'Hatchback', 'count' => 1, 'percentage' => 25.0], $report['categories'][1]);
         $this->assertSame($ana->id, $report['clients'][0]['id']);
         $this->assertSame(3, $report['clients'][0]['count']);
+        $this->assertSame($juan->id, $report['clients'][1]['id']);
+        $this->assertSame(1, $report['clients'][1]['count']);
         $this->assertSame(1, app(MonthlyRentalReport::class)->forMonth('2026-09')['total']);
     }
 
@@ -772,19 +784,27 @@ class VehicleCatalogTest extends TestCase
         $this->get('/admin/reportes-estadisticos')->assertOk();
         Livewire::test(StatisticalReports::class)->assertSee('No hay arriendos para este mes')
             ->set('month', '2026-09')->call('applyMonth')->assertHasNoErrors()->assertSet('reportMonth', '2026-09')
-            ->assertSee('Septiembre 2026')->assertSee('Ana Pérez')->assertSee('SUV')->assertSee('Clientes más frecuentes')
+            ->assertSee('Septiembre 2026')->assertSee('1 arriendo')->assertSee($vehicle->license_plate)
+            ->assertSee('Ana Pérez')->assertSee('SUV')->assertSee('Clientes más frecuentes')
             ->set('month', '2026-13')->call('applyMonth')->assertHasErrors(['month'])->assertSet('reportMonth', '2026-09')
             ->set('month', '2026-11')->call('applyMonth')->assertHasNoErrors()->assertSee('No hay arriendos para este mes');
     }
 
-    public function test_report_charts_render_with_real_datasets(): void
+    public function test_report_charts_render_with_monthly_report_data(): void
     {
+        $vehicle = $this->vehicle();
+        $categoryVehicle = $this->vehicle('Hatchback');
+        $customer = Customer::create(['rut' => '123456789', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'ana@example.com']);
+        $this->rental(['vehicle_id' => $vehicle->id, 'customer_id' => $customer->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-02', 'status' => 'completed']);
+        $this->rental(['vehicle_id' => $categoryVehicle->id, 'customer_id' => $customer->id, 'start_date' => '2026-10-03', 'end_date' => '2026-10-04', 'status' => 'active']);
+        $report = app(MonthlyRentalReport::class)->forMonth('2026-10');
+
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->create());
-        Livewire::test(VehicleRentalsChart::class, ['rows' => [['label' => 'Toyota SUV · TEST1', 'count' => 3]]])
-            ->assertSuccessful()->assertSee('Vehículos más arrendados');
-        Livewire::test(CategoryRentalsChart::class, ['rows' => [['name' => 'SUV', 'count' => 3, 'percentage' => 75.0]]])
-            ->assertSuccessful()->assertSee('Categorías más utilizadas');
+        Livewire::test(VehicleRentalsChart::class, ['rows' => $report['vehicles']])
+            ->assertSuccessful()->assertSee('Vehículos más arrendados')->assertSee($vehicle->license_plate);
+        Livewire::test(CategoryRentalsChart::class, ['rows' => $report['categories']])
+            ->assertSuccessful()->assertSee('Categorías más utilizadas')->assertSee('SUV (50%)')->assertSee('Hatchback (50%)');
     }
 
     public function test_reports_are_not_accessible_to_guests_or_inactive_staff(): void
