@@ -15,6 +15,8 @@ use App\Filament\Resources\Vehicles\Pages\EditVehicle;
 use App\Filament\Widgets\Reports\CategoryRentalsChart;
 use App\Filament\Widgets\Reports\VehicleRentalsChart;
 use App\Livewire\MaintenanceAlerts;
+use App\Mail\RentalStartedMail;
+use App\Mail\ReservationRequestStatusMail;
 use App\Models\Brand;
 use App\Models\Customer;
 use App\Models\Maintenance;
@@ -27,12 +29,15 @@ use App\Models\VehicleModel;
 use App\Models\VehicleVersion;
 use App\Services\MonthlyRentalReport;
 use App\Services\RentalWorkflow;
+use App\Services\ReservationRequestExpiration;
 use App\Services\VehicleMaintenance;
 use Filament\Facades\Filament;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -49,6 +54,15 @@ class VehicleCatalogTest extends TestCase
         parent::setUp();
         $this->withoutVite();
         $this->travelTo(now('America/Santiago')->setDate(2026, 10, 1)->setTime(12, 0));
+    }
+
+    protected function tearDown(): void
+    {
+        if (Schema::hasColumn('reservation_requests', 'resolution_source')) {
+            ReservationRequest::query()->where('resolution_source', 'automatic_timeout')->delete();
+        }
+
+        parent::tearDown();
     }
 
     public function test_home_reads_active_vehicles_and_filter_options_from_database(): void
@@ -266,6 +280,39 @@ class VehicleCatalogTest extends TestCase
         ]);
     }
 
+    public function test_new_request_email_is_queued_once_to_the_contact_with_request_details(): void
+    {
+        $vehicle = $this->vehicle();
+        Mail::fake();
+
+        $this->post($this->requestUrl($vehicle->id), $this->contact())->assertRedirect();
+        $this->post($this->requestUrl($vehicle->id), $this->contact())->assertRedirect();
+
+        Mail::assertQueued(ReservationRequestStatusMail::class, 1);
+        Mail::assertQueued(ReservationRequestStatusMail::class, function (ReservationRequestStatusMail $mail) use ($vehicle): bool {
+            $mail->assertTo('ana@example.com');
+            $mail->assertHasSubject('Solicitud de arriendo recibida');
+            $mail->assertSeeInText('Solicitud recibida');
+            $mail->assertSeeInText($vehicle->license_plate);
+            $mail->assertSeeInText('04/10/2026');
+
+            return $mail->event === ReservationRequestStatusMail::RECEIVED;
+        });
+    }
+
+    public function test_new_request_email_is_discarded_when_its_transaction_rolls_back(): void
+    {
+        $vehicle = $this->vehicle();
+        config(['queue.default' => 'database', 'queue.connections.database.after_commit' => false, 'mail.default' => 'array']);
+        DB::beginTransaction();
+
+        $this->post($this->requestUrl($vehicle->id), $this->contact())->assertRedirect();
+        DB::rollBack();
+
+        $this->assertDatabaseCount('reservation_requests', 0);
+        $this->assertDatabaseCount('jobs', 0);
+    }
+
     public function test_new_requests_notify_active_staff_once_without_exposing_contact_data(): void
     {
         $vehicle = $this->vehicle();
@@ -377,19 +424,44 @@ class VehicleCatalogTest extends TestCase
         $this->get(str_replace('2026-10-06', '2026-10-09', $url))->assertForbidden();
     }
 
-    public function test_accepting_today_creates_an_active_rental_and_moves_request_to_history(): void
+    public function test_approving_today_reserves_until_delivery_is_recorded_and_emails_the_associated_customer(): void
     {
         $request = $this->pendingRequest('2026-10-01', '2026-10-03');
+        $customer = Customer::create(['rut' => '123456789', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'cliente-vinculado@example.com']);
         $user = User::factory()->create();
+        Mail::fake();
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($user);
         Livewire::test(ListReservationRequests::class)->callTableAction('approve', $request)->assertHasNoActionErrors();
         $rental = Rental::firstOrFail();
-        $this->assertSame('active', $rental->status);
-        $this->assertNotNull($rental->delivered_at);
+        $this->assertSame('reserved', $rental->status);
+        $this->assertNull($rental->delivered_at);
+        $this->assertSame($customer->id, $rental->customer_id);
         $this->assertSame($user->id, $rental->created_by_user_id);
         $this->assertSame('45000.00', $rental->agreed_daily_rate);
         $this->assertSame('approved', $request->fresh()->status);
+        Mail::assertNotQueued(RentalStartedMail::class);
+
+        Livewire::test(ListRentals::class)->callTableAction('start', $rental)->assertHasNoActionErrors();
+
+        $this->assertSame('active', $rental->fresh()->status);
+        $this->assertNotNull($rental->fresh()->delivered_at);
+        try {
+            app(RentalWorkflow::class)->start($rental);
+            $this->fail('A delivered rental cannot be started twice.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('workflow', $exception->errors());
+        }
+        Mail::assertQueued(RentalStartedMail::class, 1);
+        Mail::assertQueued(RentalStartedMail::class, function (RentalStartedMail $mail) use ($rental): bool {
+            $mail->assertTo('cliente-vinculado@example.com');
+            $mail->assertHasSubject('Entrega del vehículo registrada');
+            $mail->assertSeeInText('El personal registró la entrega del vehículo');
+            $mail->assertSeeInText($rental->vehicle->license_plate);
+            $mail->assertDontSeeInText('pase a retirar');
+
+            return true;
+        });
         Livewire::test(ListReservationRequests::class)->assertCanNotSeeTableRecords([$request])->assertSee('No tienes solicitudes pendientes, recarga la página si tienes dudas');
         Livewire::test(ReservationRequestHistory::class)->assertCanSeeTableRecords([$request]);
         Livewire::test(ListRentals::class)->assertCanSeeTableRecords([$rental]);
@@ -398,6 +470,7 @@ class VehicleCatalogTest extends TestCase
     public function test_future_approval_creates_a_reservation_and_repeated_approval_is_blocked(): void
     {
         $request = $this->pendingRequest();
+        Mail::fake();
         $user = User::factory()->create();
         $workflow = app(RentalWorkflow::class);
         $rental = $workflow->approve($request, $user->id);
@@ -411,20 +484,161 @@ class VehicleCatalogTest extends TestCase
         }
         $this->assertDatabaseCount('rentals', 1);
         $this->assertDatabaseCount('customers', 1);
+        Mail::assertQueued(ReservationRequestStatusMail::class, 1);
+        Mail::assertQueued(ReservationRequestStatusMail::class, function (ReservationRequestStatusMail $mail): bool {
+            $mail->assertTo('ana@example.com');
+            $mail->assertHasSubject('Solicitud de arriendo aprobada');
+            $mail->assertSeeInText('Solicitud aprobada');
+
+            return $mail->event === ReservationRequestStatusMail::APPROVED;
+        });
     }
 
     public function test_rejection_records_the_reason_and_creates_no_rental(): void
     {
         $request = $this->pendingRequest();
+        Mail::fake();
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $user = User::factory()->create();
         $this->actingAs($user);
         Livewire::test(ListReservationRequests::class)->callTableAction('reject', $request, ['reason' => 'No disponible'])->assertHasNoActionErrors();
+        try {
+            app(RentalWorkflow::class)->reject($request, $user->id, 'No disponible');
+            $this->fail('Repeated rejection must fail.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('workflow', $exception->errors());
+        }
         $this->assertSame('rejected', $request->fresh()->status);
         $this->assertSame('No disponible', $request->fresh()->rejection_reason);
         $this->assertSame($user->id, $request->fresh()->resolved_by_user_id);
+        $this->assertSame('manual', $request->fresh()->resolution_source);
         $this->assertDatabaseCount('rentals', 0);
+        Mail::assertQueued(ReservationRequestStatusMail::class, 1);
+        Mail::assertQueued(ReservationRequestStatusMail::class, function (ReservationRequestStatusMail $mail): bool {
+            $mail->assertTo('ana@example.com');
+            $mail->assertHasSubject('Solicitud de arriendo rechazada');
+            $mail->assertSeeInText('No disponible');
+
+            return $mail->event === ReservationRequestStatusMail::REJECTED;
+        });
         Livewire::test(ReservationRequestHistory::class)->assertCanSeeTableRecords([$request]);
+    }
+
+    public function test_approval_email_is_discarded_when_the_transaction_rolls_back(): void
+    {
+        $request = $this->pendingRequest();
+        config(['queue.default' => 'database', 'queue.connections.database.after_commit' => false, 'mail.default' => 'array']);
+        DB::beginTransaction();
+
+        app(RentalWorkflow::class)->approve($request, User::factory()->create()->id);
+        DB::rollBack();
+
+        $this->assertSame('pending', $request->fresh()->status);
+        $this->assertDatabaseCount('jobs', 0);
+    }
+
+    public function test_pending_requests_expire_at_24_hours_or_the_pickup_day_cutoff(): void
+    {
+        $futurePickup = $this->pendingRequest('2026-10-05');
+        $nextDayPickup = $this->pendingRequest('2026-10-02');
+        $sameDayPickup = $this->pendingRequest('2026-10-01');
+        $expiration = app(ReservationRequestExpiration::class);
+
+        $this->travel(11)->hours();
+        $this->assertSame(0, $expiration->expireDue());
+        $this->travel(1)->hours();
+        $this->assertSame(1, $expiration->expireDue());
+        $this->assertSame('rejected', $nextDayPickup->fresh()->status);
+        $this->assertSame('pending', $futurePickup->fresh()->status);
+        $this->assertSame('pending', $sameDayPickup->fresh()->status);
+
+        $this->travel(12)->hours();
+        $this->assertSame(2, $expiration->expireDue());
+        $this->assertSame('rejected', $futurePickup->fresh()->status);
+        $this->assertSame('rejected', $sameDayPickup->fresh()->status);
+    }
+
+    public function test_automatic_expiration_records_origin_emails_once_and_is_visible_in_history(): void
+    {
+        $request = $this->pendingRequest();
+        $request->forceFill(['created_at' => now()->subHours(24)])->saveQuietly();
+        Mail::fake();
+
+        $this->artisan('reservation-requests:expire')->assertExitCode(0);
+        $this->assertSame('rejected', $request->fresh()->status);
+        $this->assertNull($request->fresh()->resolved_by_user_id);
+        $this->assertSame('automatic_timeout', $request->fresh()->resolution_source);
+        $this->assertSame('No se ha aprobado su solicitud porque venció el plazo de respuesta.', $request->fresh()->rejection_reason);
+        $this->assertNotNull($request->fresh()->resolved_at);
+        $this->assertSame(0, app(ReservationRequestExpiration::class)->expireDue());
+        try {
+            app(RentalWorkflow::class)->approve($request, User::factory()->create()->id);
+            $this->fail('A manually approved request cannot override an automatic rejection.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('workflow', $exception->errors());
+        }
+        $this->assertDatabaseCount('rentals', 0);
+
+        Mail::assertQueued(ReservationRequestStatusMail::class, 1);
+        Mail::assertQueued(ReservationRequestStatusMail::class, function (ReservationRequestStatusMail $mail): bool {
+            $mail->assertTo('ana@example.com');
+            $mail->assertHasSubject('No se ha aprobado su solicitud');
+            $mail->assertSeeInText('El plazo de respuesta venció');
+            $mail->assertSeeInText('No se ha aprobado su solicitud porque venció el plazo de respuesta.');
+
+            return $mail->event === ReservationRequestStatusMail::EXPIRED;
+        });
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create());
+        Livewire::test(ReservationRequestHistory::class)->assertCanSeeTableRecords([$request])->assertSee('Automática (plazo)');
+        Livewire::test(ViewReservationRequest::class, ['record' => $request->id])
+            ->assertSee('No se ha aprobado su solicitud porque venció el plazo de respuesta.');
+    }
+
+    public function test_approval_winning_before_expiration_is_not_rejected_automatically(): void
+    {
+        $request = $this->pendingRequest();
+        $request->forceFill(['created_at' => now()->subHours(24)])->saveQuietly();
+        Mail::fake();
+        $user = User::factory()->create();
+
+        app(RentalWorkflow::class)->approve($request, $user->id);
+        $this->assertSame(0, app(ReservationRequestExpiration::class)->expireDue());
+
+        $this->assertSame('approved', $request->fresh()->status);
+        $this->assertSame($user->id, $request->fresh()->resolved_by_user_id);
+        $this->assertSame('manual', $request->fresh()->resolution_source);
+        Mail::assertQueued(ReservationRequestStatusMail::class, 1);
+        Mail::assertQueued(ReservationRequestStatusMail::class, fn (ReservationRequestStatusMail $mail): bool => $mail->event === ReservationRequestStatusMail::APPROVED);
+    }
+
+    public function test_automatic_expiration_rollback_discards_its_email(): void
+    {
+        $request = $this->pendingRequest();
+        $request->forceFill(['created_at' => now()->subHours(24)])->saveQuietly();
+        config(['queue.default' => 'database', 'queue.connections.database.after_commit' => false, 'mail.default' => 'array']);
+        DB::beginTransaction();
+
+        app(ReservationRequestExpiration::class)->expireDue();
+        DB::rollBack();
+
+        $this->assertSame('pending', $request->fresh()->status);
+        $this->assertDatabaseCount('jobs', 0);
+    }
+
+    public function test_delivery_email_is_discarded_when_its_transaction_rolls_back(): void
+    {
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-03', 'status' => 'reserved']);
+        config(['queue.default' => 'database', 'queue.connections.database.after_commit' => false, 'mail.default' => 'array']);
+        DB::beginTransaction();
+
+        app(RentalWorkflow::class)->start($rental);
+        DB::rollBack();
+
+        $this->assertSame('reserved', $rental->fresh()->status);
+        $this->assertNull($rental->fresh()->delivered_at);
+        $this->assertDatabaseCount('jobs', 0);
     }
 
     public function test_conflicting_approval_rolls_back_customer_and_request_changes(): void
@@ -447,8 +661,11 @@ class VehicleCatalogTest extends TestCase
     {
         $request = $this->pendingRequest('2026-10-01', '2026-10-02');
         $user = User::factory()->create();
+        Mail::fake();
         $this->actingAs($user);
-        $rental = app(RentalWorkflow::class)->approve($request, $user->id);
+        $workflow = app(RentalWorkflow::class);
+        $rental = $workflow->approve($request, $user->id);
+        $workflow->start($rental);
         $this->travel(3)->days();
         $this->assertSame('Atrasado', $rental->displayStatus());
         $this->assertFalse(Vehicle::query()->whereKey($request->vehicle_id)->availableBetween('2026-10-04', '2026-10-05')->exists());
@@ -477,6 +694,7 @@ class VehicleCatalogTest extends TestCase
     public function test_reserved_rental_can_start_on_its_date_and_expired_reservation_can_be_closed(): void
     {
         $request = $this->pendingRequest();
+        Mail::fake();
         $workflow = app(RentalWorkflow::class);
         $user = User::factory()->create();
         $rental = $workflow->approve($request, $user->id);
@@ -484,6 +702,7 @@ class VehicleCatalogTest extends TestCase
         $workflow->start($rental);
         $this->assertSame('active', $rental->fresh()->status);
         $this->assertNotNull($rental->fresh()->delivered_at);
+        Mail::assertQueued(RentalStartedMail::class, 1);
         $other = $this->pendingRequest('2026-10-05', '2026-10-06');
         $reserved = $workflow->approve($other, $user->id);
         $this->travel(3)->days();

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Mail\RentalStartedMail;
 use App\Mail\ReservationRequestStatusMail;
 use App\Models\Customer;
 use App\Models\Rental;
@@ -32,12 +33,10 @@ class RentalWorkflow
             if (filled($request->contact_address) && $customer->address !== $request->contact_address) {
                 $customer->update(['address' => $request->contact_address]);
             }
-            $active = $request->start_date->toDateString() === $today;
             $rental = Rental::create(['reservation_request_id' => $request->id, 'customer_id' => $customer->id,
                 'vehicle_id' => $vehicle->id, 'created_by_user_id' => $userId,
                 'start_date' => $request->start_date->toDateString(), 'end_date' => $request->end_date->toDateString(),
-                'agreed_daily_rate' => $vehicle->daily_rate, 'discount' => 0, 'status' => $active ? 'active' : 'reserved',
-                'delivered_at' => $active ? now() : null]);
+                'agreed_daily_rate' => $vehicle->daily_rate, 'discount' => 0, 'status' => 'reserved', 'delivered_at' => null]);
             $request->update(['status' => 'approved', 'resolved_by_user_id' => $userId, 'resolved_at' => now(), 'resolution_source' => 'manual', 'rejection_reason' => null]);
             Mail::to($request->contact_email)->queue(new ReservationRequestStatusMail($request, ReservationRequestStatusMail::APPROVED));
 
@@ -64,6 +63,7 @@ class RentalWorkflow
             $today = now('America/Santiago')->toDateString();
             $this->ensure($rental->start_date->toDateString() <= $today && $rental->end_date->toDateString() >= $today, 'Solo puedes iniciar el arriendo dentro de su período solicitado.');
             $rental->update(['status' => 'active', 'delivered_at' => now()]);
+            Mail::to($rental->customer->email)->queue(new RentalStartedMail($rental));
         });
     }
 
