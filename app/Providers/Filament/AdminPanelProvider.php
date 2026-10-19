@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Auth\EditProfile;
 use App\Filament\Auth\Login;
 use App\Filament\Auth\RequestPasswordReset;
 use App\Http\Middleware\ActivateDueMaintenances;
@@ -33,7 +34,7 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
             ->login(Login::class)
             ->passwordReset(RequestPasswordReset::class)
-            ->profile()
+            ->profile(EditProfile::class)
             ->globalSearch(false)
             ->brandname('Rentacar')
             ->homeUrl(fn (): string => route('home'))
