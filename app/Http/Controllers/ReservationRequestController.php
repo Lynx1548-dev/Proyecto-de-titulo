@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Filament\Resources\ReservationRequests\ReservationRequestResource;
 use App\Models\ReservationRequest;
+use App\Models\User;
 use App\Models\Vehicle;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -64,11 +68,28 @@ class ReservationRequestController extends Controller
                 return;
             }
 
-            ReservationRequest::create($identity + $period + [
+            $reservationRequest = ReservationRequest::create($identity + $period + [
                 'contact_first_name' => $contact['nombre'], 'contact_last_name' => $contact['apellido'],
                 'contact_email' => $contact['correo'], 'contact_phone' => $contact['telefono'],
                 'contact_address' => $contact['direccion'] ?? null,
             ]);
+            $staff = User::query()->where('is_active', true)->whereIn('role', ['admin', 'employee'])->get();
+
+            Notification::make()
+                ->title('Nueva solicitud de arriendo')
+                ->body(sprintf(
+                    'Patente %s · retiro %s · devolución %s',
+                    $vehicle->license_plate,
+                    $reservationRequest->start_date->format('d/m/Y'),
+                    $reservationRequest->end_date->format('d/m/Y'),
+                ))
+                ->actions([
+                    Action::make('view')
+                        ->label('Ver solicitud')
+                        ->url(ReservationRequestResource::getUrl('view', ['record' => $reservationRequest]))
+                        ->markAsRead(),
+                ])
+                ->sendToDatabase($staff);
         });
 
         return redirect()->route('home', $period)->with('success', 'Solicitud recibida. Nuestro equipo la revisará y se pondrá en contacto contigo.');

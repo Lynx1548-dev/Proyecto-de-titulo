@@ -35,6 +35,8 @@ class AdminPanelProvider extends PanelProvider
             ->login(Login::class)
             ->passwordReset(RequestPasswordReset::class)
             ->profile(EditProfile::class)
+            ->databaseNotifications()
+            ->databaseNotificationsPolling(null)
             ->globalSearch(false)
             ->brandname('Rentacar')
             ->homeUrl(fn (): string => route('home'))

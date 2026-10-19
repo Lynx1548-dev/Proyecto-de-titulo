@@ -10,6 +10,7 @@ use App\Filament\Resources\Rentals\Pages\RentalHistory;
 use App\Filament\Resources\ReservationRequests\Pages\ListReservationRequests;
 use App\Filament\Resources\ReservationRequests\Pages\ReservationRequestHistory;
 use App\Filament\Resources\ReservationRequests\Pages\ViewReservationRequest;
+use App\Filament\Resources\ReservationRequests\ReservationRequestResource;
 use App\Filament\Widgets\Reports\CategoryRentalsChart;
 use App\Filament\Widgets\Reports\VehicleRentalsChart;
 use App\Livewire\MaintenanceAlerts;
@@ -203,6 +204,35 @@ class VehicleCatalogTest extends TestCase
             'resolved_by_user_id' => null, 'resolved_at' => null,
             'contact_address' => 'Av. República 123, Limache',
         ]);
+    }
+
+    public function test_new_requests_notify_active_staff_once_without_exposing_contact_data(): void
+    {
+        $vehicle = $this->vehicle();
+        $administrator = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $employee = User::factory()->create(['role' => 'employee', 'is_active' => true]);
+        $inactiveEmployee = User::factory()->create(['role' => 'employee', 'is_active' => false]);
+
+        $this->post($this->requestUrl($vehicle->id), $this->contact())->assertRedirect();
+        $this->post($this->requestUrl($vehicle->id), $this->contact())->assertRedirect();
+
+        $request = ReservationRequest::firstOrFail();
+        $this->assertSame(1, $administrator->notifications()->count());
+        $this->assertSame(1, $employee->notifications()->count());
+        $this->assertSame(0, $inactiveEmployee->notifications()->count());
+        $this->assertDatabaseCount('notifications', 2);
+
+        foreach ([$administrator, $employee] as $recipient) {
+            $notification = $recipient->notifications()->firstOrFail();
+            $this->assertSame('filament', $notification->data['format']);
+            $this->assertSame('Nueva solicitud de arriendo', $notification->data['title']);
+            $this->assertStringContainsString($vehicle->license_plate, $notification->data['body']);
+            $this->assertStringNotContainsString('ana@example.com', $notification->data['body']);
+            $this->assertSame(
+                ReservationRequestResource::getUrl('view', ['record' => $request]),
+                $notification->data['actions'][0]['url'],
+            );
+        }
     }
 
     public function test_request_submissions_remain_rate_limited(): void
