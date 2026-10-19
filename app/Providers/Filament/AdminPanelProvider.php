@@ -43,7 +43,7 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::PAGE_START, fn () => view('filament.maintenance-alerts'))
             ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.session-idle'))
             ->colors([
-                'primary' => Color::Amber,
+                'primary' => Color::Blue,
             ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
