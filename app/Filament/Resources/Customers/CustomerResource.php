@@ -88,6 +88,7 @@ class CustomerResource extends Resource
             TextColumn::make('rut')->label('RUT'),
             TextColumn::make('phone')->label('Teléfono')->placeholder('—'),
             TextColumn::make('email')->label('Correo electrónico')->wrap(),
+            TextColumn::make('address')->label('Dirección')->limit(100)->wrap()->placeholder('Sin dirección'),
             TextColumn::make('observations_count')->counts('observations')->label('Observaciones')->badge(),
         ])->recordActions([
             ViewAction::make()->label('Ver observaciones'),

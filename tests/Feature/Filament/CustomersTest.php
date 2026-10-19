@@ -45,6 +45,25 @@ class CustomersTest extends TestCase
         $this->get('/admin/customers/'.$customer->id.'/edit')->assertOk();
     }
 
+    public function test_customer_list_shows_addresses_with_safe_fallback_and_truncation(): void
+    {
+        $longAddress = str_repeat('Calle Los Robles 123, Villa Central, ', 4);
+        $customerWithAddress = $this->customer();
+        $customerWithAddress->update(['address' => $longAddress]);
+        $customerWithHtml = $this->customer('98.765.432-1', 'Luis');
+        $customerWithHtml->update(['address' => '<script>alert(1)</script>']);
+        $customerWithoutAddress = $this->customer('87.654.321-0', 'Elena');
+
+        Livewire::test(ListCustomers::class)
+            ->assertCanSeeTableRecords([$customerWithAddress, $customerWithHtml, $customerWithoutAddress])
+            ->assertSee('Dirección')
+            ->assertSee(substr($longAddress, 0, 80))
+            ->assertDontSee($longAddress)
+            ->assertSee('<script>alert(1)</script>')
+            ->assertDontSeeHtml('<script>alert(1)</script>')
+            ->assertSee('Sin dirección');
+    }
+
     public function test_search_matches_contact_details_and_normalized_rut(): void
     {
         $customer = $this->customer();
