@@ -15,6 +15,7 @@ use App\Filament\Resources\Vehicles\Pages\EditVehicle;
 use App\Filament\Widgets\Reports\CategoryRentalsChart;
 use App\Filament\Widgets\Reports\VehicleRentalsChart;
 use App\Livewire\MaintenanceAlerts;
+use App\Mail\RentalCancelledMail;
 use App\Mail\RentalStartedMail;
 use App\Mail\ReservationRequestStatusMail;
 use App\Models\Brand;
@@ -673,14 +674,17 @@ class VehicleCatalogTest extends TestCase
         Livewire::test(ListRentals::class)->callTableAction('complete', $rental)->assertHasNoActionErrors();
         $this->assertSame('completed', $rental->fresh()->status);
         $this->assertNotNull($rental->fresh()->returned_at);
+        Mail::assertNotQueued(RentalCancelledMail::class);
         Livewire::test(ListRentals::class)->assertCanNotSeeTableRecords([$rental]);
         Livewire::test(RentalHistory::class)->assertCanSeeTableRecords([$rental]);
         $this->assertTrue(Vehicle::query()->whereKey($request->vehicle_id)->availableBetween('2026-10-04', '2026-10-05')->exists());
     }
 
-    public function test_overdue_reservation_blocks_the_catalog_until_closed(): void
+    public function test_overdue_reservation_cancellation_emails_associated_customer_once_and_releases_vehicle(): void
     {
         $request = $this->pendingRequest('2026-10-02', '2026-10-03');
+        Customer::create(['rut' => '123456789', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'cliente-cancelado@example.com']);
+        Mail::fake();
         $workflow = app(RentalWorkflow::class);
         $rental = $workflow->approve($request, User::factory()->create()->id);
         $this->travel(2)->days();
@@ -688,7 +692,54 @@ class VehicleCatalogTest extends TestCase
         $this->assertTrue($rental->fresh()->isOverdue());
         $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 0));
         $workflow->closeReservation($rental);
+
+        $this->assertSame('cancelled', $rental->fresh()->status);
         $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1));
+        Mail::assertQueued(RentalCancelledMail::class, function (RentalCancelledMail $mail): bool {
+            $mail->assertTo('cliente-cancelado@example.com');
+            $mail->assertHasSubject('Reserva cancelada por falta de retiro');
+            $mail->assertSeeInText('Tu reserva fue cancelada porque el vehículo no se retiró dentro del período solicitado.');
+            $mail->assertDontSeeInText('fue devuelto');
+            $mail->assertDontSeeInText('arriendo finalizado');
+
+            return true;
+        });
+        try {
+            $workflow->closeReservation($rental);
+            $this->fail('A cancelled reservation cannot be closed twice.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('workflow', $exception->errors());
+        }
+        Mail::assertQueued(RentalCancelledMail::class, 1);
+    }
+
+    public function test_reservation_cannot_be_cancelled_before_its_pickup_day(): void
+    {
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'reserved']);
+        Mail::fake();
+
+        try {
+            app(RentalWorkflow::class)->closeReservation($rental);
+            $this->fail('A reservation cannot be cancelled before its pickup day passes.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('workflow', $exception->errors());
+        }
+
+        $this->assertSame('reserved', $rental->fresh()->status);
+        Mail::assertNotQueued(RentalCancelledMail::class);
+    }
+
+    public function test_cancellation_email_is_discarded_when_its_transaction_rolls_back(): void
+    {
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-09-30', 'end_date' => '2026-10-02', 'status' => 'reserved']);
+        config(['queue.default' => 'database', 'queue.connections.database.after_commit' => false, 'mail.default' => 'array']);
+        DB::beginTransaction();
+
+        app(RentalWorkflow::class)->closeReservation($rental);
+        DB::rollBack();
+
+        $this->assertSame('reserved', $rental->fresh()->status);
+        $this->assertDatabaseCount('jobs', 0);
     }
 
     public function test_reserved_rental_can_start_on_its_date_and_expired_reservation_can_be_closed(): void

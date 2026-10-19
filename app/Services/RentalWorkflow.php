@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Mail\RentalCancelledMail;
 use App\Mail\RentalStartedMail;
 use App\Mail\ReservationRequestStatusMail;
 use App\Models\Customer;
@@ -82,6 +83,7 @@ class RentalWorkflow
             $rental = Rental::query()->whereKey($rental->id)->lockForUpdate()->firstOrFail();
             $this->ensure($rental->status === 'reserved' && $rental->start_date->toDateString() < now('America/Santiago')->toDateString(), 'Solo puedes cerrar una reserva que no se retiró a tiempo.');
             $rental->update(['status' => 'cancelled']);
+            Mail::to($rental->customer->email)->queue(new RentalCancelledMail($rental));
         });
     }
 
