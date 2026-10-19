@@ -54,3 +54,7 @@ AVANCE_REMEDIACION.md
 ISSUES_REMEDIACION_GITHUB.md
 PLAN_REMEDIACION_LARAVEL.md
 REVISION_LARAVEL_Y_INSTALACION_MAC.md
+
+# Local-only development fixtures
+/database/seeders/DevelopmentSeeder.php
+/tests/Feature/DatabaseSeederTest.php
