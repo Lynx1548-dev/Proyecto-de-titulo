@@ -3,16 +3,18 @@
 namespace Tests\Feature\Auth;
 
 use App\Filament\Auth\Login;
+use App\Filament\Auth\RequestPasswordReset;
 use App\Models\User;
 use Filament\Auth\Notifications\ResetPassword as ResetPasswordNotification;
-use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
 use Filament\Auth\Pages\PasswordReset\ResetPassword as ResetPasswordPage;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -42,6 +44,83 @@ class PasswordResetTest extends TestCase
             ->call('request');
 
         Notification::assertSentTo($user, ResetPasswordNotification::class);
+    }
+
+    public function test_reset_link_response_is_uniform_for_sent_missing_and_throttled_emails(): void
+    {
+        Notification::fake();
+        $this->travelTo('2026-10-17 12:00:00');
+        $user = User::factory()->create();
+        $expectedNotification = $this->expectedResetLinkNotification();
+
+        Livewire::test(RequestPasswordReset::class)
+            ->fillForm(['email' => $user->email])
+            ->call('request')
+            ->assertNotified($expectedNotification);
+
+        Livewire::test(RequestPasswordReset::class)
+            ->fillForm(['email' => 'missing@example.com'])
+            ->call('request')
+            ->assertNotified($expectedNotification);
+
+        Livewire::test(RequestPasswordReset::class)
+            ->fillForm(['email' => $user->email])
+            ->call('request')
+            ->assertNotified($expectedNotification);
+
+        Notification::assertSentToTimes($user, ResetPasswordNotification::class, 1);
+        Notification::assertCount(1);
+        $this->travelBack();
+    }
+
+    public function test_malformed_reset_email_keeps_a_useful_validation_error(): void
+    {
+        Notification::fake();
+
+        Livewire::test(RequestPasswordReset::class)
+            ->fillForm(['email' => 'not-an-email'])
+            ->call('request')
+            ->assertHasFormErrors(['email' => 'email'])
+            ->assertNotNotified();
+
+        Notification::assertNothingSent();
+    }
+
+    public function test_reset_request_limit_is_scoped_to_ip_and_email_and_keeps_broker_throttle(): void
+    {
+        Notification::fake();
+        $this->travelTo('2026-10-17 12:00:00');
+        $firstUser = User::factory()->create();
+        $secondUser = User::factory()->create();
+        $expectedNotification = $this->expectedResetLinkNotification();
+
+        foreach (range(1, 3) as $attempt) {
+            Livewire::test(RequestPasswordReset::class)
+                ->fillForm(['email' => $firstUser->email])
+                ->call('request')
+                ->assertNotified($expectedNotification);
+        }
+
+        $this->assertTrue(RateLimiter::tooManyAttempts($this->resetRequestRateLimitKey($firstUser->email), 2));
+        $this->assertFalse(RateLimiter::tooManyAttempts($this->resetRequestRateLimitKey($secondUser->email), 2));
+
+        Livewire::test(RequestPasswordReset::class)
+            ->fillForm(['email' => $secondUser->email])
+            ->call('request')
+            ->assertNotified($expectedNotification);
+
+        Notification::assertSentToTimes($firstUser, ResetPasswordNotification::class, 1);
+        Notification::assertSentToTimes($secondUser, ResetPasswordNotification::class, 1);
+
+        $this->travel(61)->seconds();
+
+        Livewire::test(RequestPasswordReset::class)
+            ->fillForm(['email' => $firstUser->email])
+            ->call('request')
+            ->assertNotified($expectedNotification);
+
+        Notification::assertSentToTimes($firstUser, ResetPasswordNotification::class, 2);
+        $this->travelBack();
     }
 
     public function test_reset_password_screen_can_be_rendered(): void
@@ -129,6 +208,20 @@ class PasswordResetTest extends TestCase
 
         $this->assertDatabaseHas('sessions', ['id' => $sessionId, 'user_id' => $user->id]);
         $this->assertSame($originalHash, $user->fresh()->password);
+    }
+
+    private function expectedResetLinkNotification(): FilamentNotification
+    {
+        return FilamentNotification::make()
+            ->title('Solicitud recibida')
+            ->body('Si el correo corresponde a una cuenta, recibirás instrucciones para restablecer tu contraseña.')
+            ->success();
+    }
+
+    private function resetRequestRateLimitKey(string $email): string
+    {
+        return 'livewire-rate-limiter:'.sha1(RequestPasswordReset::class.'|request|'.request()->ip())
+            .':'.hash('sha256', mb_strtolower(trim($email)));
     }
 
     private function persistAuthenticatedSession(User $user): string
