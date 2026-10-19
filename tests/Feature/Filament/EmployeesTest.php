@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\EmployeeManagement;
 use Filament\Auth\Pages\Login;
 use Filament\Facades\Filament;
+use Filament\Pages\Dashboard;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -269,6 +270,9 @@ class EmployeesTest extends TestCase
 
         foreach (['admin', 'employee'] as $role) {
             $this->actingAs(User::factory()->create(['role' => $role, 'is_active' => true]));
+            $navigationLabels = collect(Filament::getNavigation())->flatMap(fn ($group) => $group->getItems())->map(fn ($item) => $item->getLabel())->all();
+            $operationalNavigationLabels = array_values(array_filter($navigationLabels, fn (string $label): bool => $label !== Dashboard::getNavigationLabel()));
+            $this->assertSame('Solicitudes de arriendo', $operationalNavigationLabels[0]);
 
             foreach ($paths as $path) {
                 $this->get($path)->assertOk();

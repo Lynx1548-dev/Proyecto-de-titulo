@@ -31,6 +31,8 @@ class ReservationRequestResource extends Resource
 
     protected static ?string $navigationLabel = 'Solicitudes de arriendo';
 
+    protected static ?int $navigationSort = -2;
+
     protected static ?string $modelLabel = 'solicitud de arriendo';
 
     protected static ?string $pluralModelLabel = 'solicitudes de arriendo';
