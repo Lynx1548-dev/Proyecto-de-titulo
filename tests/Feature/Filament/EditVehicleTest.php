@@ -13,9 +13,8 @@ use App\Models\VehicleCategory;
 use App\Models\VehicleModel;
 use App\Models\VehicleVersion;
 use Filament\Facades\Filament;
-use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -23,63 +22,11 @@ use Tests\TestCase;
 
 class EditVehicleTest extends TestCase
 {
+    use RefreshDatabase;
+
     protected function setUp(): void
     {
         parent::setUp();
-        $this->resetTestSchema();
-
-        // The production migrations use PostgreSQL-only ALTER TABLE constraints.
-        // Keep these UI tests isolated in the configured in-memory SQLite database.
-        foreach ([
-            '0001_01_01_000000_create_users_table.php',
-            '2026_09_29_030050_create_brands_table.php',
-            '2026_09_29_030058_create_vehicle_categories_table.php',
-            '2026_09_29_030107_create_vehicle_models_table.php',
-        ] as $migration) {
-            (require database_path('migrations/'.$migration))->up();
-        }
-
-        Schema::create('vehicle_versions', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('vehicle_model_id')->constrained();
-            $table->string('name', 120);
-            $table->string('transmission', 50);
-            $table->string('fuel_type', 50);
-            $table->integer('passenger_capacity');
-            $table->integer('luggage_capacity')->nullable();
-            $table->unique(['vehicle_model_id', 'name']);
-            $table->timestamps();
-        });
-
-        Schema::create('vehicles', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('vehicle_version_id')->constrained();
-            $table->integer('year');
-            $table->string('license_plate', 20)->unique();
-            $table->string('color', 50)->nullable();
-            $table->integer('odometer_km')->default(0);
-            $table->decimal('daily_rate', 10, 2);
-            $table->boolean('is_active')->default(true);
-            $table->string('image')->nullable();
-            $table->timestamps();
-        });
-
-        Schema::create('rentals', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('vehicle_id');
-            $table->string('status');
-        });
-        Schema::create('maintenances', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('vehicle_id');
-            $table->string('status');
-            $table->date('due_on')->nullable();
-            $table->timestamp('started_at')->nullable();
-            $table->timestamps();
-            $table->timestamp('blocked_from')->nullable();
-            $table->timestamp('blocked_until')->nullable();
-        });
-
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->create());
     }

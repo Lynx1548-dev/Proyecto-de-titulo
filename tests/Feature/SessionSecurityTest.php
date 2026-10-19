@@ -6,33 +6,22 @@ use App\Filament\Auth\Login;
 use App\Http\Middleware\ExpireInactiveSession;
 use App\Models\User;
 use Filament\Facades\Filament;
-use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 use Tests\TestCase;
 
 class SessionSecurityTest extends TestCase
 {
+    use RefreshDatabase;
+
     protected function setUp(): void
     {
         parent::setUp();
-        $this->resetTestSchema();
         $this->withoutVite();
         config(['session.lifetime' => 5]);
         $this->travelTo(now()->startOfSecond());
-        Schema::create('users', function (Blueprint $table) {
-            $table->id();
-            $table->string('name');
-            $table->string('email')->unique();
-            $table->timestamp('email_verified_at')->nullable();
-            $table->string('password');
-            $table->string('role')->default('employee');
-            $table->boolean('is_active')->default(true);
-            $table->rememberToken();
-            $table->timestamps();
-        });
         Route::middleware(['web', 'auth'])->get('/test/session-probe', fn () => response()->noContent());
     }
 

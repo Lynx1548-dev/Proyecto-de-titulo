@@ -7,55 +7,28 @@ use App\Filament\Resources\Customers\Pages\EditCustomer;
 use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Resources\Customers\RelationManagers\ObservationsRelationManager;
+use App\Models\Brand;
 use App\Models\Customer;
 use App\Models\CustomerObservation;
 use App\Models\Rental;
 use App\Models\User;
+use App\Models\Vehicle;
+use App\Models\VehicleCategory;
+use App\Models\VehicleModel;
+use App\Models\VehicleVersion;
 use Filament\Facades\Filament;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
 
 class CustomersTest extends TestCase
 {
+    use RefreshDatabase;
+
     protected function setUp(): void
     {
         parent::setUp();
-        $this->resetTestSchema();
         $this->withoutVite();
-        Schema::create('users', function (Blueprint $table) {
-            $table->id();
-            $table->string('name');
-            $table->string('email')->unique();
-            $table->timestamp('email_verified_at')->nullable();
-            $table->string('password');
-            $table->string('role')->default('employee');
-            $table->boolean('is_active')->default(true);
-            $table->rememberToken();
-            $table->timestamps();
-        });
-        foreach (['2026_09_29_030131_create_customers_table.php', '2026_10_01_120000_add_deleted_at_to_customers_table.php', '2026_09_29_030215_create_customer_observations_table.php'] as $migration) {
-            (require database_path('migrations/'.$migration))->up();
-        }
-        Schema::create('rentals', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('customer_id')->constrained()->restrictOnDelete();
-            $table->string('status');
-            $table->timestamps();
-        });
-        Schema::create('vehicles', function (Blueprint $table) {
-            $table->id();
-            $table->boolean('is_active')->default(true);
-        });
-        Schema::create('maintenances', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('vehicle_id');
-            $table->string('status');
-            $table->date('due_on')->nullable();
-            $table->timestamp('started_at')->nullable();
-            $table->timestamps();
-        });
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->create());
     }
@@ -123,7 +96,19 @@ class CustomersTest extends TestCase
     public function test_deleting_client_removes_them_from_list_and_preserves_rental_and_observations(): void
     {
         $customer = $this->customer();
-        $rental = Rental::create(['customer_id' => $customer->id, 'status' => 'completed']);
+        $brand = Brand::create(['name' => 'Toyota']);
+        $category = VehicleCategory::create(['name' => 'Sedán']);
+        $model = VehicleModel::create(['brand_id' => $brand->id, 'vehicle_category_id' => $category->id, 'name' => 'Corolla']);
+        $version = VehicleVersion::create([
+            'vehicle_model_id' => $model->id, 'name' => 'Manual', 'transmission' => 'Manual',
+            'fuel_type' => 'Gasolina', 'passenger_capacity' => 5,
+        ]);
+        $vehicle = Vehicle::create(['vehicle_version_id' => $version->id, 'license_plate' => 'TEST12', 'year' => 2024, 'daily_rate' => 45000]);
+        $rental = Rental::create([
+            'customer_id' => $customer->id, 'vehicle_id' => $vehicle->id, 'created_by_user_id' => auth()->id(),
+            'start_date' => now()->toDateString(), 'end_date' => now()->toDateString(),
+            'agreed_daily_rate' => 45000, 'status' => 'completed', 'delivered_at' => now(), 'returned_at' => now(),
+        ]);
         $observation = CustomerObservation::create(['customer_id' => $customer->id, 'user_id' => auth()->id(), 'title' => 'Buen cliente', 'description' => 'Sin incidentes.']);
         Livewire::test(ListCustomers::class)->callTableAction('delete', $customer)->assertHasNoActionErrors();
         $this->assertSoftDeleted($customer);

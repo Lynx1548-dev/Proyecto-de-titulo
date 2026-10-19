@@ -28,10 +28,9 @@ use App\Services\RentalWorkflow;
 use App\Services\VehicleMaintenance;
 use Filament\Facades\Filament;
 use Illuminate\Database\Events\QueryExecuted;
-use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -40,84 +39,14 @@ use Tests\TestCase;
 
 class VehicleCatalogTest extends TestCase
 {
+    // The second-connection test needs committed fixtures, not a wrapping transaction.
+    use DatabaseMigrations;
+
     protected function setUp(): void
     {
         parent::setUp();
-        $this->resetTestSchema();
         $this->withoutVite();
         $this->travelTo(now('America/Santiago')->setDate(2026, 10, 1)->setTime(12, 0));
-        foreach (['0001_01_01_000000_create_users_table.php', '2026_09_29_030050_create_brands_table.php', '2026_09_29_030058_create_vehicle_categories_table.php', '2026_09_29_030107_create_vehicle_models_table.php'] as $migration) {
-            (require database_path('migrations/'.$migration))->up();
-        }
-        // Manual fixtures avoid the PostgreSQL CHECK constraints in the full migrations.
-        Schema::create('vehicle_versions', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('vehicle_model_id')->constrained();
-            $table->string('name');
-            $table->string('transmission');
-            $table->string('fuel_type');
-            $table->integer('passenger_capacity');
-            $table->integer('luggage_capacity')->nullable();
-            $table->timestamps();
-        });
-        Schema::create('vehicles', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('vehicle_version_id')->constrained();
-            $table->integer('year');
-            $table->string('license_plate')->unique();
-            $table->decimal('daily_rate', 10, 2);
-            $table->boolean('is_active')->default(true);
-            $table->string('image')->nullable();
-            $table->timestamps();
-        });
-        Schema::create('rentals', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('vehicle_id')->constrained();
-            $table->date('start_date');
-            $table->date('end_date');
-            $table->string('status');
-            $table->foreignId('reservation_request_id')->nullable()->unique();
-            $table->foreignId('customer_id')->nullable();
-            $table->foreignId('created_by_user_id')->nullable();
-            $table->decimal('agreed_daily_rate', 10, 2)->default(45000);
-            $table->decimal('discount', 10, 2)->default(0);
-            $table->timestamp('delivered_at')->nullable();
-            $table->timestamp('returned_at')->nullable();
-            $table->timestamps();
-        });
-        Schema::create('maintenances', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('vehicle_id')->constrained();
-            $table->string('status');
-            $table->timestamp('blocked_from')->nullable();
-            $table->timestamp('blocked_until')->nullable();
-            $table->foreignId('user_id')->nullable();
-            $table->string('title')->nullable();
-            $table->text('description')->nullable();
-            $table->date('due_on')->nullable();
-            $table->timestamp('started_at')->nullable();
-            $table->timestamp('completed_at')->nullable();
-            $table->timestamps();
-        });
-        Schema::create('reservation_requests', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('vehicle_id')->constrained();
-            $table->string('contact_first_name', 150);
-            $table->string('contact_last_name', 150);
-            $table->string('contact_rut', 20);
-            $table->string('contact_email', 255);
-            $table->string('contact_phone', 30);
-            $table->date('start_date');
-            $table->date('end_date');
-            $table->string('status')->default('pending');
-            $table->foreignId('resolved_by_user_id')->nullable();
-            $table->timestamp('resolved_at')->nullable();
-            $table->text('rejection_reason')->nullable();
-            $table->timestamps();
-        });
-        (require database_path('migrations/2026_09_29_030131_create_customers_table.php'))->up();
-        (require database_path('migrations/2026_10_01_120000_add_deleted_at_to_customers_table.php'))->up();
-        (require database_path('migrations/2026_10_01_130000_add_contact_address_to_reservation_requests_table.php'))->up();
     }
 
     public function test_home_reads_active_vehicles_and_filter_options_from_database(): void
@@ -203,25 +132,25 @@ class VehicleCatalogTest extends TestCase
     {
         foreach (['reserved', 'active', 'completed', 'cancelled'] as $status) {
             $vehicle = $this->vehicle();
-            DB::table('rentals')->insert(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => $status]);
+            $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => $status]);
         }
         $available = $this->vehicle();
-        DB::table('rentals')->insert(['vehicle_id' => $available->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-03', 'status' => 'reserved']);
+        $this->rental(['vehicle_id' => $available->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-03', 'status' => 'reserved']);
         $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 3));
     }
 
     public function test_maintenance_blocks_from_scheduled_date_and_until_explicit_completion(): void
     {
         $scheduled = $this->vehicle();
-        DB::table('maintenances')->insert(['vehicle_id' => $scheduled->id, 'status' => 'scheduled', 'due_on' => '2026-10-05']);
+        $this->maintenance(['vehicle_id' => $scheduled->id, 'status' => 'scheduled', 'due_on' => '2026-10-05']);
         $ongoingWithEstimate = $this->vehicle();
-        DB::table('maintenances')->insert(['vehicle_id' => $ongoingWithEstimate->id, 'status' => 'in_progress', 'blocked_from' => '2026-10-01 12:00:00', 'blocked_until' => '2026-10-02 12:00:00']);
+        $this->maintenance(['vehicle_id' => $ongoingWithEstimate->id, 'status' => 'in_progress', 'blocked_from' => '2026-10-01 12:00:00', 'blocked_until' => '2026-10-02 12:00:00']);
         $ongoingWithoutEstimate = $this->vehicle();
-        DB::table('maintenances')->insert(['vehicle_id' => $ongoingWithoutEstimate->id, 'status' => 'in_progress']);
+        $this->maintenance(['vehicle_id' => $ongoingWithoutEstimate->id, 'status' => 'in_progress']);
         $completed = $this->vehicle();
-        DB::table('maintenances')->insert(['vehicle_id' => $completed->id, 'status' => 'completed', 'due_on' => '2026-10-05']);
+        $this->maintenance(['vehicle_id' => $completed->id, 'status' => 'completed', 'due_on' => '2026-10-05']);
         $cancelled = $this->vehicle();
-        DB::table('maintenances')->insert(['vehicle_id' => $cancelled->id, 'status' => 'cancelled', 'due_on' => '2026-10-05']);
+        $this->maintenance(['vehicle_id' => $cancelled->id, 'status' => 'cancelled', 'due_on' => '2026-10-05']);
 
         $this->assertTrue(Vehicle::query()->whereKey($scheduled->id)->availableBetween('2026-10-04', '2026-10-04')->exists());
         $this->assertFalse(Vehicle::query()->whereKey($scheduled->id)->availableBetween('2026-10-04', '2026-10-05')->exists());
@@ -304,7 +233,7 @@ class VehicleCatalogTest extends TestCase
         $vehicle = $this->vehicle();
         $url = $this->requestUrl($vehicle->id);
         $this->post($url, ['correo' => 'invalid', 'rut' => 'invalid'])->assertSessionHasErrors(['nombre', 'apellido', 'rut', 'correo', 'telefono']);
-        DB::table('rentals')->insert(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'reserved']);
+        $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'reserved']);
         $this->post($url, $this->contact())->assertSessionHasErrors('availability');
         $this->assertDatabaseCount('reservation_requests', 0);
     }
@@ -312,12 +241,12 @@ class VehicleCatalogTest extends TestCase
     public function test_scheduled_maintenance_blocks_public_requests_and_later_staff_approval(): void
     {
         $submissionVehicle = $this->vehicle();
-        DB::table('maintenances')->insert(['vehicle_id' => $submissionVehicle->id, 'status' => 'scheduled', 'due_on' => '2026-10-05']);
+        $this->maintenance(['vehicle_id' => $submissionVehicle->id, 'status' => 'scheduled', 'due_on' => '2026-10-05']);
         $this->post($this->requestUrl($submissionVehicle->id), $this->contact())->assertSessionHasErrors('availability');
         $this->assertDatabaseCount('reservation_requests', 0);
 
         $request = $this->pendingRequest();
-        DB::table('maintenances')->insert(['vehicle_id' => $request->vehicle_id, 'status' => 'scheduled', 'due_on' => '2026-10-05']);
+        $this->maintenance(['vehicle_id' => $request->vehicle_id, 'status' => 'scheduled', 'due_on' => '2026-10-05']);
         try {
             app(RentalWorkflow::class)->approve($request, User::factory()->create()->id);
             $this->fail('Approval must fail when a scheduled maintenance overlaps the requested period.');
@@ -411,7 +340,7 @@ class VehicleCatalogTest extends TestCase
     public function test_conflicting_approval_rolls_back_customer_and_request_changes(): void
     {
         $request = $this->pendingRequest();
-        DB::table('rentals')->insert(['vehicle_id' => $request->vehicle_id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'reserved']);
+        $this->rental(['vehicle_id' => $request->vehicle_id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'reserved']);
         try {
             app(RentalWorkflow::class)->approve($request, User::factory()->create()->id);
             $this->fail('Conflicting approval must fail.');
@@ -419,7 +348,8 @@ class VehicleCatalogTest extends TestCase
             $this->assertArrayHasKey('workflow', $exception->errors());
         }
         $this->assertSame('pending', $request->fresh()->status);
-        $this->assertDatabaseCount('customers', 0);
+        $this->assertDatabaseCount('customers', 1);
+        $this->assertDatabaseMissing('customers', ['rut' => '123456789']);
         $this->assertDatabaseCount('rentals', 1);
     }
 
@@ -475,7 +405,7 @@ class VehicleCatalogTest extends TestCase
     public function test_future_reservations_only_block_overlapping_ranges_including_boundaries(): void
     {
         $request = $this->pendingRequest('2026-11-01', '2026-11-02');
-        DB::table('rentals')->insert(['vehicle_id' => $request->vehicle_id, 'start_date' => '2026-11-01', 'end_date' => '2026-11-02', 'status' => 'reserved']);
+        $this->rental(['vehicle_id' => $request->vehicle_id, 'start_date' => '2026-11-01', 'end_date' => '2026-11-02', 'status' => 'reserved']);
         foreach ([['2026-10-04', '2026-10-06', 1], ['2026-10-31', '2026-11-01', 0], ['2026-11-01', '2026-11-02', 0], ['2026-11-02', '2026-11-03', 0], ['2026-11-03', '2026-11-05', 1]] as [$start, $end, $count]) {
             $this->get('/?start_date='.$start.'&end_date='.$end)->assertInertia(fn (Assert $page) => $page->has('vehicles.data', $count));
         }
@@ -491,15 +421,15 @@ class VehicleCatalogTest extends TestCase
     {
         $vehicle = $this->vehicle();
         $this->assertSame('Disponible', $vehicle->operationalStatus());
-        DB::table('rentals')->insert(['vehicle_id' => $vehicle->id, 'start_date' => '2026-11-01', 'end_date' => '2026-11-02', 'status' => 'reserved']);
+        $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-11-01', 'end_date' => '2026-11-02', 'status' => 'reserved']);
         $this->assertSame('Disponible', $vehicle->operationalStatus());
-        DB::table('rentals')->insert(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-03', 'status' => 'active']);
+        $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-03', 'status' => 'active']);
         $this->assertSame('Arrendado', $vehicle->operationalStatus());
         $this->assertTrue(Vehicle::query()->whereKey($vehicle->id)->availableBetween('2026-10-10', '2026-10-12')->exists());
-        DB::table('maintenances')->insert(['vehicle_id' => $vehicle->id, 'status' => 'in_progress']);
+        $this->maintenance(['vehicle_id' => $vehicle->id, 'status' => 'in_progress']);
         $this->assertSame('En mantención', $vehicle->operationalStatus());
-        DB::table('maintenances')->update(['status' => 'completed']);
-        DB::table('rentals')->update(['status' => 'completed']);
+        DB::table('maintenances')->update(['status' => 'completed', 'completed_at' => now()]);
+        DB::table('rentals')->update(['status' => 'completed', 'delivered_at' => now(), 'returned_at' => now()]);
         $this->assertSame('Disponible', $vehicle->operationalStatus());
     }
 
@@ -527,7 +457,7 @@ class VehicleCatalogTest extends TestCase
     public function test_manual_maintenance_rejects_outstanding_reservations(): void
     {
         $vehicle = $this->vehicle();
-        DB::table('rentals')->insert(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-10', 'end_date' => '2026-10-12', 'status' => 'reserved']);
+        $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-10', 'end_date' => '2026-10-12', 'status' => 'reserved']);
 
         try {
             app(VehicleMaintenance::class)->start($vehicle, User::factory()->create()->id, ['title' => 'Cambio de aceite', 'end_date' => '2026-10-05']);
@@ -621,9 +551,9 @@ class VehicleCatalogTest extends TestCase
         config(['database.connections.'.$connectionName => config('database.connections.pgsql')]);
 
         try {
-            DB::connection($connectionName)->table('rentals')->insert([
+            $this->rental([
                 'vehicle_id' => $vehicle->id, 'start_date' => '2026-10-02', 'end_date' => '2026-10-03', 'status' => 'reserved',
-            ]);
+            ], $connectionName);
             $this->travel(1)->days();
 
             $this->assertSame(0, $service->activateDue());
@@ -720,9 +650,9 @@ class VehicleCatalogTest extends TestCase
         $ana = Customer::create(['rut' => '123456789', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'ana@example.com']);
         $juan = Customer::create(['rut' => '987654321', 'first_name' => 'Juan', 'last_name' => 'Soto', 'email' => 'juan@example.com']);
         foreach ([['2026-10-01', 'active'], ['2026-10-15', 'completed'], ['2026-10-31', 'completed'], ['2026-10-10', 'reserved'], ['2026-10-11', 'cancelled'], ['2026-09-30', 'completed'], ['2026-11-01', 'active']] as [$date, $status]) {
-            DB::table('rentals')->insert(['vehicle_id' => $suv->id, 'customer_id' => $ana->id, 'start_date' => $date, 'end_date' => '2026-11-03', 'status' => $status]);
+            $this->rental(['vehicle_id' => $suv->id, 'customer_id' => $ana->id, 'start_date' => $date, 'end_date' => '2026-11-03', 'status' => $status]);
         }
-        DB::table('rentals')->insert(['vehicle_id' => $hatchback->id, 'customer_id' => $juan->id, 'start_date' => '2026-10-03', 'end_date' => '2026-10-05', 'status' => 'completed']);
+        $this->rental(['vehicle_id' => $hatchback->id, 'customer_id' => $juan->id, 'start_date' => '2026-10-03', 'end_date' => '2026-10-05', 'status' => 'completed']);
         $ana->delete();
         $suv->update(['is_active' => false]);
         DB::enableQueryLog();
@@ -746,7 +676,7 @@ class VehicleCatalogTest extends TestCase
         $vehicle = $this->vehicle();
         $user = User::factory()->create();
         $customer = Customer::create(['rut' => '123456789', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'ana@example.com']);
-        DB::table('rentals')->insert(['vehicle_id' => $vehicle->id, 'customer_id' => $customer->id, 'start_date' => '2026-09-30', 'end_date' => '2026-10-02', 'status' => 'completed']);
+        $this->rental(['vehicle_id' => $vehicle->id, 'customer_id' => $customer->id, 'start_date' => '2026-09-30', 'end_date' => '2026-10-02', 'status' => 'completed']);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($user);
         $this->get('/admin/reportes-estadisticos')->assertOk();
@@ -781,7 +711,7 @@ class VehicleCatalogTest extends TestCase
         for ($index = 1; $index <= 11; $index++) {
             $vehicle = $this->vehicle('Categoría '.$index);
             $customer = Customer::create(['rut' => (string) (123456780 + $index), 'first_name' => 'Cliente '.$index, 'last_name' => 'Prueba', 'email' => 'cliente'.$index.'@example.com']);
-            DB::table('rentals')->insert(['vehicle_id' => $vehicle->id, 'customer_id' => $customer->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-02', 'status' => 'completed']);
+            $this->rental(['vehicle_id' => $vehicle->id, 'customer_id' => $customer->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-02', 'status' => 'completed']);
         }
         $report = app(MonthlyRentalReport::class)->forMonth('2026-10');
         $this->assertSame(11, $report['total']);
@@ -789,6 +719,31 @@ class VehicleCatalogTest extends TestCase
         $this->assertCount(10, $report['clients']);
         $this->assertCount(11, $report['categories']);
         $this->assertEquals(9.1, $report['categories'][0]['percentage']);
+    }
+
+    private function rental(array $attributes, ?string $connection = null): Rental
+    {
+        return Rental::on($connection)->create($attributes + [
+            'customer_id' => $attributes['customer_id'] ?? Customer::firstOrCreate(
+                ['rut' => '987654321'],
+                ['first_name' => 'Cliente', 'last_name' => 'Existente', 'email' => 'existente@example.com'],
+            )->id,
+            'created_by_user_id' => $attributes['created_by_user_id'] ?? auth()->id() ?? User::factory()->create()->id,
+            'agreed_daily_rate' => 45000,
+            'delivered_at' => in_array($attributes['status'], ['active', 'completed'], true) ? now() : null,
+            'returned_at' => $attributes['status'] === 'completed' ? now() : null,
+        ]);
+    }
+
+    private function maintenance(array $attributes): Maintenance
+    {
+        return Maintenance::create($attributes + [
+            'user_id' => auth()->id() ?? User::factory()->create()->id,
+            'title' => 'Revisión',
+            'due_on' => now('America/Santiago')->toDateString(),
+            'started_at' => in_array($attributes['status'], ['in_progress', 'completed'], true) ? now() : null,
+            'completed_at' => $attributes['status'] === 'completed' ? now() : null,
+        ]);
     }
 
     private function pendingRequest(string $start = '2026-10-04', string $end = '2026-10-06'): ReservationRequest

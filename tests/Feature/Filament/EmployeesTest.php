@@ -10,51 +10,21 @@ use App\Models\User;
 use App\Services\EmployeeManagement;
 use Filament\Auth\Pages\Login;
 use Filament\Facades\Filament;
-use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class EmployeesTest extends TestCase
 {
+    use RefreshDatabase;
+
     protected function setUp(): void
     {
         parent::setUp();
-        $this->resetTestSchema();
         $this->withoutVite();
-        Schema::create('users', function (Blueprint $table) {
-            $table->id();
-            $table->string('name', 150);
-            $table->string('last_name', 150)->nullable();
-            $table->string('email')->unique();
-            $table->timestamp('email_verified_at')->nullable();
-            $table->string('password');
-            $table->string('role')->default('employee');
-            $table->boolean('is_active')->default(true);
-            $table->rememberToken();
-            $table->timestamps();
-        });
-        Schema::create('sessions', function (Blueprint $table) {
-            $table->string('id')->primary();
-            $table->unsignedBigInteger('user_id')->nullable();
-            $table->string('payload')->nullable();
-            $table->integer('last_activity')->nullable();
-        });
-        Schema::create('vehicles', function (Blueprint $table) {
-            $table->id();
-            $table->boolean('is_active')->default(true);
-        });
-        Schema::create('maintenances', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('vehicle_id');
-            $table->string('status');
-            $table->date('due_on')->nullable();
-            $table->timestamp('started_at')->nullable();
-            $table->timestamps();
-        });
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
     }
@@ -123,7 +93,10 @@ class EmployeesTest extends TestCase
     public function test_unlink_revokes_database_sessions_and_remember_token(): void
     {
         $employee = User::factory()->create(['remember_token' => 'remember-me']);
-        DB::table('sessions')->insert(['id' => 'employee-session', 'user_id' => $employee->id]);
+        DB::table('sessions')->insert([
+            'id' => 'employee-session', 'user_id' => $employee->id,
+            'payload' => '', 'last_activity' => now()->timestamp,
+        ]);
         config(['session.driver' => 'database']);
         app(EmployeeManagement::class)->unlink($employee);
         $this->assertDatabaseMissing('sessions', ['user_id' => $employee->id]);
