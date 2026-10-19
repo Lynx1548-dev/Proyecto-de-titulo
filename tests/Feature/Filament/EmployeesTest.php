@@ -11,9 +11,13 @@ use App\Services\EmployeeManagement;
 use Filament\Auth\Pages\Login;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
+use Livewire\Mechanisms\HandleRequests\EndpointResolver;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -93,14 +97,109 @@ class EmployeesTest extends TestCase
     public function test_unlink_revokes_database_sessions_and_remember_token(): void
     {
         $employee = User::factory()->create(['remember_token' => 'remember-me']);
+        $otherEmployee = User::factory()->create();
         DB::table('sessions')->insert([
-            'id' => 'employee-session', 'user_id' => $employee->id,
-            'payload' => '', 'last_activity' => now()->timestamp,
+            ['id' => 'employee-session', 'user_id' => $employee->id, 'payload' => '', 'last_activity' => now()->timestamp],
+            ['id' => 'other-employee-session', 'user_id' => $otherEmployee->id, 'payload' => '', 'last_activity' => now()->timestamp],
         ]);
         config(['session.driver' => 'database']);
         app(EmployeeManagement::class)->unlink($employee);
         $this->assertDatabaseMissing('sessions', ['user_id' => $employee->id]);
+        $this->assertDatabaseHas('sessions', ['id' => 'other-employee-session', 'user_id' => $otherEmployee->id]);
         $this->assertNull($employee->fresh()->remember_token);
+    }
+
+    public function test_unlink_revokes_employee_cookie_and_rejects_protected_routes(): void
+    {
+        $administrator = auth()->user();
+        config(['session.driver' => 'database']);
+        Route::middleware('web')->get('/test/session-as/{user}', function (Request $request, User $user) {
+            $request->session()->flush();
+            Auth::login($user);
+
+            return response()->noContent();
+        });
+        Route::middleware('web')->get('/test/session-identity', fn () => response()->json(['user_id' => Auth::id()]));
+
+        $employee = User::factory()->create();
+        $cookieName = config('session.cookie');
+        app('session')->forgetDrivers();
+        app()->forgetInstance('session.store');
+        Auth::forgetGuards();
+        $employeeSession = $this->get('/test/session-as/'.$employee->id)->assertNoContent()->getCookie($cookieName)->getValue();
+        $this->assertDatabaseHas('sessions', ['id' => $employeeSession, 'user_id' => $employee->id]);
+        app('session')->forgetDrivers();
+        app()->forgetInstance('session.store');
+        Auth::forgetGuards();
+        $this->withCookie($cookieName, $employeeSession)->get('/admin')->assertOk();
+        app('session')->forgetDrivers();
+        app()->forgetInstance('session.store');
+        Auth::forgetGuards();
+        $this->withCookie($cookieName, $employeeSession)->get('/test/session-identity')->assertJsonPath('user_id', $employee->id);
+
+        $this->actingAs($administrator);
+        app(EmployeeManagement::class)->unlink($employee);
+        $this->assertDatabaseMissing('sessions', ['user_id' => $employee->id]);
+        app('session')->forgetDrivers();
+        app()->forgetInstance('session.store');
+        Auth::forgetGuards();
+
+        $this->withCookie($cookieName, $employeeSession)->get('/test/session-identity')->assertJsonPath('user_id', null);
+        app('session')->forgetDrivers();
+        app()->forgetInstance('session.store');
+        Auth::forgetGuards();
+        $this->withCookie($cookieName, $employeeSession)->get('/admin')->assertRedirect('/admin/login');
+        app('session')->forgetDrivers();
+        app()->forgetInstance('session.store');
+        Auth::forgetGuards();
+        $this->withCookie($cookieName, $employeeSession)->patch('/profile', [
+            'name' => $employee->name,
+            'email' => $employee->email,
+        ])->assertRedirect('/login');
+        $this->assertDatabaseHas('users', ['id' => $employee->id, 'is_active' => false]);
+    }
+
+    public function test_real_livewire_page_rejects_update_after_administrator_is_deactivated(): void
+    {
+        config(['session.driver' => 'database']);
+        Route::middleware('web')->get('/test/session-as/{user}', function (Request $request, User $user) {
+            $request->session()->flush();
+            Auth::login($user);
+
+            return response()->noContent();
+        });
+
+        $administrator = User::factory()->create(['role' => 'admin']);
+        $employee = User::factory()->create(['name' => 'Ana']);
+        $cookieName = config('session.cookie');
+        app('session')->forgetDrivers();
+        app()->forgetInstance('session.store');
+        Auth::forgetGuards();
+        $sessionCookie = $this->get('/test/session-as/'.$administrator->id)->assertNoContent()->getCookie($cookieName)->getValue();
+        app('session')->forgetDrivers();
+        app()->forgetInstance('session.store');
+        Auth::forgetGuards();
+        $page = $this->withCookie($cookieName, $sessionCookie)->get('/admin/employees/'.$employee->id.'/edit')->assertOk();
+        $sessionCookie = $page->getCookie($cookieName)->getValue();
+        $this->assertSame(1, preg_match('/wire:snapshot="([^"]+)"/', $page->getContent(), $matches));
+        $snapshot = html_entity_decode($matches[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $this->assertIsArray(json_decode($snapshot, true));
+        $csrfToken = csrf_token();
+
+        $administrator->update(['is_active' => false]);
+        app('session')->forgetDrivers();
+        app()->forgetInstance('session.store');
+        Auth::forgetGuards();
+        $response = $this->withCredentials()->withCookie($cookieName, $sessionCookie)
+            ->postJson(EndpointResolver::updatePath(), [
+                'components' => [[
+                    'snapshot' => $snapshot,
+                    'updates' => [],
+                    'calls' => [['method' => 'save', 'params' => [], 'path' => '']],
+                ]],
+            ], ['X-Livewire' => 'true', 'X-CSRF-TOKEN' => $csrfToken]);
+        $this->assertSame(403, $response->getStatusCode(), $response->getContent());
+        $this->assertDatabaseHas('users', ['id' => $employee->id, 'name' => 'Ana']);
     }
 
     public function test_employee_cannot_see_navigation_or_access_management_urls(): void
@@ -158,6 +257,22 @@ class EmployeesTest extends TestCase
         $employee = User::factory()->create(['last_name' => 'Pérez']);
         foreach (['/admin/employees', '/admin/employees/create', '/admin/employees/'.$employee->id.'/edit'] as $url) {
             $this->get($url)->assertOk();
+        }
+    }
+
+    public function test_active_business_roles_can_open_shared_panel_sections(): void
+    {
+        $paths = [
+            '/admin', '/admin/customers', '/admin/maintenances', '/admin/rentals',
+            '/admin/reservation-requests', '/admin/reportes-estadisticos', '/admin/vehicles',
+        ];
+
+        foreach (['admin', 'employee'] as $role) {
+            $this->actingAs(User::factory()->create(['role' => $role, 'is_active' => true]));
+
+            foreach ($paths as $path) {
+                $this->get($path)->assertOk();
+            }
         }
     }
 
