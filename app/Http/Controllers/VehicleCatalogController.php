@@ -20,18 +20,25 @@ class VehicleCatalogController extends Controller
         $today = now('America/Santiago')->toDateString();
         $filters = array_merge([
             'pickup_location' => 'Limache', 'start_date' => $today, 'end_date' => $today,
-            'transmission' => '', 'category' => '',
+            'transmission' => '', 'category' => '', 'min_price' => '', 'max_price' => '',
         ], $request->validate([
             'pickup_location' => ['nullable', Rule::in(['Limache'])],
             'start_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.$today],
             'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.($request->input('start_date') ?: $today)],
             'transmission' => ['nullable', 'string', 'max:50'],
             'category' => ['nullable', 'string', 'max:120'],
+            'min_price' => ['nullable', 'numeric', 'min:0'],
+            'max_price' => ['nullable', 'numeric', 'min:0', ...($request->filled('min_price') ? ['gte:min_price'] : [])],
         ], [
             'start_date.after_or_equal' => 'La fecha de retiro no puede ser anterior a hoy.',
             'end_date.after_or_equal' => 'La devolución no puede ser anterior al retiro.',
             '*.date_format' => 'Selecciona una fecha válida.',
             'pickup_location.in' => 'El lugar de retiro disponible es Limache.',
+            'min_price.numeric' => 'Ingresa un precio mínimo válido.',
+            'min_price.min' => 'El precio mínimo no puede ser negativo.',
+            'max_price.numeric' => 'Ingresa un precio máximo válido.',
+            'max_price.min' => 'El precio máximo no puede ser negativo.',
+            'max_price.gte' => 'El precio máximo debe ser igual o superior al precio mínimo.',
         ]));
         $filters['start_date'] = $filters['start_date'] ?: $today;
         $filters['end_date'] = $filters['end_date'] ?: $filters['start_date'];
@@ -49,6 +56,8 @@ class VehicleCatalogController extends Controller
             ->with(['vehicleVersion.vehicleModel.brand', 'vehicleVersion.vehicleModel.vehicleCategory'])
             ->when($filters['transmission'], fn ($query, $value) => $query->whereHas('vehicleVersion', fn ($query) => $query->where('transmission', $value)))
             ->when($filters['category'], fn ($query, $value) => $query->whereHas('vehicleVersion.vehicleModel.vehicleCategory', fn ($query) => $query->where('name', $value)))
+            ->when(filled($filters['min_price']), fn ($query) => $query->where('daily_rate', '>=', $filters['min_price']))
+            ->when(filled($filters['max_price']), fn ($query) => $query->where('daily_rate', '<=', $filters['max_price']))
             ->orderByDesc('id')->paginate(9)->appends($filters);
         $vehicles->through(fn (Vehicle $vehicle): array => $this->serializeVehicle($vehicle) + [
             'request_url' => URL::temporarySignedRoute('rental.request', now()->addHours(2), [

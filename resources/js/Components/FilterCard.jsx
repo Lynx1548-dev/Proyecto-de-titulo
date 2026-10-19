@@ -50,6 +50,16 @@ function FilterCard({ filters, options, today }) {
             </select>
             {errors.category && <p className="mt-2 text-sm text-red-600">{errors.category}</p>}
           </div>
+          <div>
+            <label htmlFor="min-price" className="block mb-2 font-medium">Precio mínimo diario (CLP)</label>
+            <input id="min-price" type="number" min="0" step="0.01" value={data.min_price ?? ''} onChange={(event) => { setData('min_price', event.target.value); clearErrors('min_price', 'max_price'); }} className={fieldClass} />
+            {errors.min_price && <p className="mt-2 text-sm text-red-600">{errors.min_price}</p>}
+          </div>
+          <div>
+            <label htmlFor="max-price" className="block mb-2 font-medium">Precio máximo diario (CLP)</label>
+            <input id="max-price" type="number" min="0" step="0.01" value={data.max_price ?? ''} onChange={(event) => { setData('max_price', event.target.value); clearErrors('max_price'); }} className={fieldClass} />
+            {errors.max_price && <p className="mt-2 text-sm text-red-600">{errors.max_price}</p>}
+          </div>
           <div className="flex items-end">
             <button type="submit" disabled={processing} className="w-full bg-blue-600 text-white rounded-lg p-3 hover:bg-blue-700 transition disabled:opacity-60 disabled:cursor-wait">
               {processing ? 'Buscando…' : 'Buscar vehículos'}

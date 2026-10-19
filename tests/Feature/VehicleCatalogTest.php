@@ -72,6 +72,39 @@ class VehicleCatalogTest extends TestCase
         $this->get('/?category=Van')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 0));
     }
 
+    public function test_catalog_filters_daily_rates_with_inclusive_optional_price_bounds(): void
+    {
+        $below = $this->vehicle();
+        $below->update(['daily_rate' => 29999]);
+        $minimum = $this->vehicle();
+        $minimum->update(['daily_rate' => 30000]);
+        $maximum = $this->vehicle();
+        $maximum->update(['daily_rate' => 45000]);
+        $above = $this->vehicle();
+        $above->update(['daily_rate' => 45001]);
+
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&min_price=30000&max_price=45000')
+            ->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 2)
+                ->where('vehicles.data.0.id', $maximum->id)
+                ->where('vehicles.data.1.id', $minimum->id)
+                ->where('filters.min_price', '30000')
+                ->where('filters.max_price', '45000'));
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&max_price=29999')->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1)->where('vehicles.data.0.id', $below->id));
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&min_price=45001')->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1)->where('vehicles.data.0.id', $above->id));
+    }
+
+    public function test_catalog_rejects_invalid_price_ranges(): void
+    {
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&min_price=45000&max_price=30000')
+            ->assertSessionHasErrors('max_price');
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&min_price=-1')
+            ->assertSessionHasErrors('min_price');
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&max_price=nope')
+            ->assertSessionHasErrors('max_price');
+    }
+
     public function test_catalog_paginates_nine_vehicles_in_stable_order_and_returns_only_public_fields(): void
     {
         $vehicles = collect(range(1, 11))->map(fn (): Vehicle => $this->vehicle());
@@ -96,11 +129,12 @@ class VehicleCatalogTest extends TestCase
         }
         $this->vehicle('SUV', 'Manual');
 
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&transmission=Autom%C3%A1tica&category=SUV&page=2')
+        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&transmission=Autom%C3%A1tica&category=SUV&min_price=30000&max_price=45000&page=2')
             ->assertOk()->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1)
             ->where('vehicles.total', 10)->where('vehicles.current_page', 2)
             ->where('filters.start_date', '2026-10-04')->where('filters.end_date', '2026-10-06')
             ->where('filters.transmission', 'Automática')->where('filters.category', 'SUV')
+            ->where('filters.min_price', '30000')->where('filters.max_price', '45000')
             ->where('vehicles.links', function (Collection $links): bool {
                 $urls = $links->pluck('url')->filter();
 
@@ -110,7 +144,9 @@ class VehicleCatalogTest extends TestCase
                     return ($query['start_date'] ?? null) === '2026-10-04'
                         && ($query['end_date'] ?? null) === '2026-10-06'
                         && ($query['transmission'] ?? null) === 'Automática'
-                        && ($query['category'] ?? null) === 'SUV';
+                        && ($query['category'] ?? null) === 'SUV'
+                        && ($query['min_price'] ?? null) === '30000'
+                        && ($query['max_price'] ?? null) === '45000';
                 });
             }));
     }
