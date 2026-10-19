@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Filament\Resources\ReservationRequests\ReservationRequestResource;
+use App\Mail\ReservationRequestStatusMail;
 use App\Models\ReservationRequest;
 use App\Models\User;
 use App\Models\Vehicle;
@@ -11,6 +12,7 @@ use Filament\Notifications\Notification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -73,6 +75,7 @@ class ReservationRequestController extends Controller
                 'contact_email' => $contact['correo'], 'contact_phone' => $contact['telefono'],
                 'contact_address' => $contact['direccion'] ?? null,
             ]);
+            Mail::to($reservationRequest->contact_email)->queue(new ReservationRequestStatusMail($reservationRequest, ReservationRequestStatusMail::RECEIVED));
             $staff = User::query()->where('is_active', true)->whereIn('role', ['admin', 'employee'])->get();
 
             Notification::make()

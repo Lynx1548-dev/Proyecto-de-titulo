@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Mail\ReservationRequestStatusMail;
 use App\Models\Customer;
 use App\Models\Rental;
 use App\Models\ReservationRequest;
 use App\Models\Vehicle;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 
 class RentalWorkflow
@@ -37,6 +39,7 @@ class RentalWorkflow
                 'agreed_daily_rate' => $vehicle->daily_rate, 'discount' => 0, 'status' => $active ? 'active' : 'reserved',
                 'delivered_at' => $active ? now() : null]);
             $request->update(['status' => 'approved', 'resolved_by_user_id' => $userId, 'resolved_at' => now(), 'rejection_reason' => null]);
+            Mail::to($request->contact_email)->queue(new ReservationRequestStatusMail($request, ReservationRequestStatusMail::APPROVED));
 
             return $rental;
         });
@@ -49,6 +52,7 @@ class RentalWorkflow
             $this->ensure($request->status === 'pending', 'Esta solicitud ya fue resuelta.');
             $this->ensure(trim($reason) !== '', 'Indica el motivo de rechazo.');
             $request->update(['status' => 'rejected', 'resolved_by_user_id' => $userId, 'resolved_at' => now(), 'rejection_reason' => trim($reason)]);
+            Mail::to($request->contact_email)->queue(new ReservationRequestStatusMail($request, ReservationRequestStatusMail::REJECTED));
         });
     }
 
