@@ -11,6 +11,7 @@ use App\Filament\Resources\ReservationRequests\Pages\ListReservationRequests;
 use App\Filament\Resources\ReservationRequests\Pages\ReservationRequestHistory;
 use App\Filament\Resources\ReservationRequests\Pages\ViewReservationRequest;
 use App\Filament\Resources\ReservationRequests\ReservationRequestResource;
+use App\Filament\Resources\Vehicles\Pages\EditVehicle;
 use App\Filament\Widgets\Reports\CategoryRentalsChart;
 use App\Filament\Widgets\Reports\VehicleRentalsChart;
 use App\Livewire\MaintenanceAlerts;
@@ -160,6 +161,29 @@ class VehicleCatalogTest extends TestCase
         $this->assertFalse(Vehicle::query()->whereKey($ongoingWithoutEstimate->id)->availableBetween('2026-10-10', '2026-10-12')->exists());
         $this->assertTrue(Vehicle::query()->whereKey($completed->id)->availableBetween('2026-10-10', '2026-10-12')->exists());
         $this->assertTrue(Vehicle::query()->whereKey($cancelled->id)->availableBetween('2026-10-10', '2026-10-12')->exists());
+    }
+
+    public function test_reactivating_a_vehicle_during_maintenance_does_not_show_it_in_home(): void
+    {
+        $vehicle = $this->vehicle(active: false);
+        $maintenance = $this->maintenance(['vehicle_id' => $vehicle->id, 'status' => 'in_progress']);
+        $catalogUrl = '/?start_date=2026-10-10&end_date=2026-10-12';
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
+
+        Livewire::test(EditVehicle::class, ['record' => $vehicle->id])
+            ->fillForm(['is_disabled' => false])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertTrue($vehicle->fresh()->is_active);
+        $this->assertSame('in_progress', $maintenance->fresh()->status);
+        $this->get($catalogUrl)->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 0));
+
+        $maintenance->update(['status' => 'completed', 'completed_at' => now()]);
+        $this->get($catalogUrl)->assertInertia(fn (Assert $page) => $page
+            ->has('vehicles.data', 1)
+            ->where('vehicles.data.0.id', $vehicle->id));
     }
 
     public function test_invalid_dates_are_rejected(): void
