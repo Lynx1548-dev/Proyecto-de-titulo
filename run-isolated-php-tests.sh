@@ -1,0 +1,297 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+fail() {
+    printf 'ERROR: %s\n' "$*" >&2
+    exit 1
+}
+
+require_value() {
+    local name="$1"
+    if [[ -z "${!name:-}" ]]; then
+        fail "Falta definir la variable requerida $name."
+    fi
+}
+
+require_image_archive() {
+    local archive_var="$1"
+    local digest_var="$2"
+    local archive="${!archive_var}"
+    local expected_digest="${!digest_var}"
+    local actual_digest
+
+    [[ -f "$archive" && ! -L "$archive" ]] || fail "$archive_var debe apuntar a un archivo regular local, no a un symlink."
+    [[ "$expected_digest" =~ ^[[:xdigit:]]{64}$ ]] || fail "$digest_var debe ser un SHA-256 hexadecimal de 64 caracteres."
+
+    actual_digest="$(shasum -a 256 "$archive" | awk '{ print $1 }')"
+    actual_digest="$(printf '%s' "$actual_digest" | tr '[:upper:]' '[:lower:]')"
+    expected_digest="$(printf '%s' "$expected_digest" | tr '[:upper:]' '[:lower:]')"
+    [[ "$actual_digest" == "$expected_digest" ]] || fail "El SHA-256 de $archive_var no coincide; no se cargó ninguna imagen."
+}
+
+for variable in \
+    RENTACAR_PHP_IMAGE_ARCHIVE RENTACAR_PHP_IMAGE_SHA256 RENTACAR_PHP_IMAGE_REF RENTACAR_PHP_IMAGE_SOURCE \
+    RENTACAR_POSTGRES_IMAGE_ARCHIVE RENTACAR_POSTGRES_IMAGE_SHA256 RENTACAR_POSTGRES_IMAGE_REF RENTACAR_POSTGRES_IMAGE_SOURCE; do
+    require_value "$variable"
+done
+
+for command_name in colima docker rsync shasum awk perl uuidgen git; do
+    command -v "$command_name" >/dev/null 2>&1 || fail "No está disponible el comando requerido: $command_name."
+done
+
+for image_ref in "$RENTACAR_PHP_IMAGE_REF" "$RENTACAR_POSTGRES_IMAGE_REF"; do
+    [[ "$image_ref" =~ ^[[:alnum:]_.:/@-]+$ ]] || fail "Referencia de imagen inválida: $image_ref"
+done
+
+require_image_archive RENTACAR_PHP_IMAGE_ARCHIVE RENTACAR_PHP_IMAGE_SHA256
+require_image_archive RENTACAR_POSTGRES_IMAGE_ARCHIVE RENTACAR_POSTGRES_IMAGE_SHA256
+
+project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+run_id="$(uuidgen | tr '[:upper:]' '[:lower:]' | tr -d '-')"
+[[ "$run_id" =~ ^[[:xdigit:]]{32}$ ]] || fail 'No se pudo generar un identificador temporal válido.'
+profile="rentacar-test-$run_id"
+php_container="rentacar-php-$run_id"
+postgres_container="rentacar-pg-$run_id"
+profile_created=0
+scratch=''
+docker_socket="$HOME/.colima/$profile/docker.sock"
+
+profiles="$(colima list 2>/dev/null || true)"
+if printf '%s\n' "$profiles" | awk -v wanted="$profile" 'NR > 1 && $1 == wanted { found = 1 } END { exit !found }'; then
+    fail "El perfil temporal ya existe; no se tocará: $profile"
+fi
+
+tmp_root="$(cd -- "${TMPDIR:-/tmp}" && pwd -P)"
+scratch="$(mktemp -d "$tmp_root/rentacar-isolated.XXXXXXXX")"
+case "$scratch" in
+    "$tmp_root"/rentacar-isolated.*) ;;
+    *) fail 'La ruta temporal no coincide con el patrón esperado.' ;;
+esac
+
+cleanup() {
+    local exit_status="$?"
+    local cleanup_failed=0
+
+    trap - EXIT INT TERM
+    set +e
+
+    if [[ -S "$docker_socket" ]]; then
+        docker --host "unix://$docker_socket" rm -f "$php_container" "$postgres_container" >/dev/null 2>&1 || true
+    fi
+
+    if [[ "$profile_created" -eq 1 ]]; then
+        if ! colima delete "$profile" --force --data >/dev/null 2>&1; then
+            printf 'ERROR: No se pudo eliminar el perfil temporal %s.\n' "$profile" >&2
+            cleanup_failed=1
+        fi
+    fi
+
+    if [[ -n "$scratch" && -d "$scratch" ]]; then
+        case "$scratch" in
+            "$tmp_root"/rentacar-isolated.*) rm -rf -- "$scratch" || cleanup_failed=1 ;;
+            *) printf 'ERROR: No se elimina una ruta temporal inesperada: %s\n' "$scratch" >&2; cleanup_failed=1 ;;
+        esac
+    fi
+
+    if [[ "$cleanup_failed" -eq 1 ]]; then
+        exit_status=1
+    fi
+
+    exit "$exit_status"
+}
+
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+host_arch="$(uname -m)"
+case "$host_arch" in
+    arm64|aarch64) expected_arch='arm64'; colima_arch='aarch64' ;;
+    x86_64|amd64) expected_arch='amd64'; colima_arch='x86_64' ;;
+    *) fail "Arquitectura anfitriona no compatible: $host_arch" ;;
+esac
+
+printf 'Preparando perfil temporal %s; no se conectará a bases del host.\n' "$profile"
+profile_created=1
+colima start "$profile" \
+    --arch "$colima_arch" \
+    --runtime docker \
+    --cpu 2 \
+    --memory 4 \
+    --disk 20 \
+    --mount none \
+    --ssh-agent=false \
+    --ssh-config=false \
+    --port-forwarder none \
+    --activate=false \
+    --save-config=false
+
+[[ -S "$docker_socket" ]] || fail 'Colima no creó el socket Docker del perfil temporal esperado.'
+docker_in_vm() {
+    docker --host "unix://$docker_socket" "$@"
+}
+
+docker_in_vm info >/dev/null || fail 'No se pudo conectar al daemon del perfil temporal.'
+printf 'Cargando imágenes offline con archivo SHA-256 verificado.\n'
+docker_in_vm image load --input "$RENTACAR_PHP_IMAGE_ARCHIVE"
+docker_in_vm image load --input "$RENTACAR_POSTGRES_IMAGE_ARCHIVE"
+
+php_image_id="$(docker_in_vm image inspect --format '{{.Id}}' "$RENTACAR_PHP_IMAGE_REF")" || fail 'La referencia PHP indicada no está en el archivo cargado.'
+postgres_image_id="$(docker_in_vm image inspect --format '{{.Id}}' "$RENTACAR_POSTGRES_IMAGE_REF")" || fail 'La referencia PostgreSQL indicada no está en el archivo cargado.'
+
+for image_id in "$php_image_id" "$postgres_image_id"; do
+    image_platform="$(docker_in_vm image inspect --format '{{.Os}}/{{.Architecture}}' "$image_id")"
+    [[ "$image_platform" == "linux/$expected_arch" ]] || fail "Arquitectura de imagen inesperada: $image_platform; se esperaba linux/$expected_arch."
+done
+
+php_version="$(docker_in_vm run --rm --network none --memory 256m --cpus 1 --pids-limit 32 --cap-drop ALL --security-opt no-new-privileges --entrypoint php "$php_image_id" -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')"
+[[ "$php_version" == '8.5' ]] || fail "La imagen PHP debe ser 8.5; se encontró $php_version."
+docker_in_vm run --rm --network none --memory 256m --cpus 1 --pids-limit 32 --cap-drop ALL --security-opt no-new-privileges --entrypoint php "$php_image_id" -m | grep -qx 'pdo_pgsql' || fail 'La imagen PHP no incluye pdo_pgsql.'
+postgres_version="$(docker_in_vm run --rm --network none --memory 256m --cpus 1 --pids-limit 32 --cap-drop ALL --security-opt no-new-privileges --entrypoint postgres "$postgres_image_id" --version)"
+[[ "$postgres_version" == *' 17.'* ]] || fail "La imagen PostgreSQL debe ser versión 17; se encontró: $postgres_version"
+printf 'PHP: %s (%s; %s)\nPostgreSQL: %s (%s; %s)\n' \
+    "$RENTACAR_PHP_IMAGE_SOURCE" "$RENTACAR_PHP_IMAGE_REF" "$php_image_id" \
+    "$RENTACAR_POSTGRES_IMAGE_SOURCE" "$RENTACAR_POSTGRES_IMAGE_REF" "$postgres_image_id"
+
+printf 'Copiando código a un scratch temporal sin `.env`, credenciales ni datos de storage.\n'
+[[ -d "$project_root/vendor" && ! -L "$project_root/vendor" ]] || fail 'Se requiere vendor/ local para no instalar dependencias durante la prueba.'
+mkdir -p "$scratch/app"
+source_list="$scratch/source-files.nul"
+source_manifest="$scratch/copy-files.nul"
+git -C "$project_root" ls-files -co --exclude-standard -z > "$source_list" || fail 'No se pudo enumerar el código local.'
+: > "$source_manifest"
+while IFS= read -r -d '' relative_path; do
+    case "$relative_path" in
+        *$'\n'*) fail 'No se admiten nombres de archivo con saltos de línea en el workspace.' ;;
+    esac
+    if [[ -e "$project_root/$relative_path" || -L "$project_root/$relative_path" ]]; then
+        printf '%s\n' "$relative_path" >> "$source_manifest"
+    fi
+done < "$source_list"
+rsync -a --files-from="$source_manifest" \
+    --exclude='.git/' \
+    --exclude='.env*' \
+    --exclude='*.pem' \
+    --exclude='*.key' \
+    --exclude='*.p12' \
+    --exclude='*.pfx' \
+    --exclude='*.sql' \
+    --exclude='*.sqlite' \
+    --exclude='*.sqlite3' \
+    --exclude='*.dump' \
+    --exclude='*.backup' \
+    --exclude='.phpunit.result.cache' \
+    --exclude='.phpunit.cache/' \
+    --exclude='storage/' \
+    --exclude='bootstrap/cache/' \
+    --exclude='node_modules/' \
+    --exclude='public/storage' \
+    --exclude='auditoria-seguridad/' \
+    --exclude='INFORME_PRUEBA_Q01_RF10_2026-10-20.md' \
+    "$project_root/" "$scratch/app/"
+rsync -a \
+    --exclude='.git/' --exclude='.env*' \
+    --exclude='*.pem' --exclude='*.key' --exclude='*.p12' --exclude='*.pfx' \
+    --exclude='*.sql' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude='*.dump' --exclude='*.backup' \
+    "$project_root/vendor/" "$scratch/app/vendor/"
+
+: > "$scratch/app/.env"
+chmod 644 "$scratch/app/.env"
+mkdir -p \
+    "$scratch/app/storage/app/public" \
+    "$scratch/app/storage/framework/cache/data" \
+    "$scratch/app/storage/framework/sessions" \
+    "$scratch/app/storage/framework/testing/disks/public" \
+    "$scratch/app/storage/framework/testing/disks/other" \
+    "$scratch/app/storage/framework/views" \
+    "$scratch/app/storage/logs" \
+    "$scratch/app/bootstrap/cache"
+
+printf 'Iniciando PostgreSQL efímero en namespace sin red externa.\n'
+docker_in_vm run --detach \
+    --name "$postgres_container" \
+    --network none \
+    --memory 1g \
+    --cpus 1 \
+    --pids-limit 128 \
+    --security-opt no-new-privileges \
+    --tmpfs /var/lib/postgresql/data:rw,nosuid,nodev,noexec,size=536870912,mode=1777 \
+    --env POSTGRES_USER=postgres \
+    --env POSTGRES_DB=postgres \
+    --env POSTGRES_HOST_AUTH_METHOD=trust \
+    "$postgres_image_id" \
+    postgres -c listen_addresses=127.0.0.1 >/dev/null
+
+postgres_ready=0
+for _ in {1..60}; do
+    if docker_in_vm exec "$postgres_container" pg_isready -h 127.0.0.1 -U postgres -d postgres >/dev/null 2>&1; then
+        postgres_ready=1
+        break
+    fi
+    sleep 1
+done
+[[ "$postgres_ready" -eq 1 ]] || fail 'PostgreSQL temporal no estuvo listo en 60 segundos.'
+docker_in_vm exec "$postgres_container" psql -v ON_ERROR_STOP=1 -U postgres -d postgres \
+    -c 'CREATE ROLE rentacar_testing LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;'
+docker_in_vm exec "$postgres_container" psql -v ON_ERROR_STOP=1 -U postgres -d postgres \
+    -c 'CREATE DATABASE rentacar_testing OWNER rentacar_testing;'
+role_is_superuser="$(docker_in_vm exec "$postgres_container" psql -At -U postgres -d postgres -c "SELECT rolsuper FROM pg_roles WHERE rolname = 'rentacar_testing'")"
+[[ "$role_is_superuser" == 'f' ]] || fail 'El rol de prueba no quedó como no-superusuario.'
+
+printf 'Iniciando contenedor PHP aislado.\n'
+docker_in_vm run --detach \
+    --name "$php_container" \
+    --network "container:$postgres_container" \
+    --memory 2g \
+    --cpus 2 \
+    --pids-limit 128 \
+    --cap-drop ALL \
+    --security-opt no-new-privileges \
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
+    --entrypoint /bin/sh \
+    "$php_image_id" -c 'sleep 2147483647' >/dev/null
+docker_in_vm cp "$scratch/app/." "$php_container:/app"
+
+pg_id="$(docker_in_vm inspect --format '{{.Id}}' "$postgres_container")"
+pg_network="$(docker_in_vm inspect --format '{{.HostConfig.NetworkMode}}' "$postgres_container")"
+php_network="$(docker_in_vm inspect --format '{{.HostConfig.NetworkMode}}' "$php_container")"
+pg_binds="$(docker_in_vm inspect --format '{{json .HostConfig.Binds}}' "$postgres_container")"
+php_binds="$(docker_in_vm inspect --format '{{json .HostConfig.Binds}}' "$php_container")"
+pg_ports="$(docker_in_vm inspect --format '{{json .HostConfig.PortBindings}}' "$postgres_container")"
+php_ports="$(docker_in_vm inspect --format '{{json .HostConfig.PortBindings}}' "$php_container")"
+pg_privileged="$(docker_in_vm inspect --format '{{.HostConfig.Privileged}}' "$postgres_container")"
+php_privileged="$(docker_in_vm inspect --format '{{.HostConfig.Privileged}}' "$php_container")"
+[[ "$pg_network" == 'none' && "$php_network" == "container:$pg_id" ]] || fail 'La topología de red no coincide con la configuración aislada.'
+[[ "$pg_binds" == 'null' || "$pg_binds" == '[]' ]] || fail 'PostgreSQL tiene bind mounts inesperados.'
+[[ "$php_binds" == 'null' || "$php_binds" == '[]' ]] || fail 'PHP tiene bind mounts inesperados.'
+[[ "$pg_ports" == 'null' || "$pg_ports" == '[]' ]] || fail 'PostgreSQL tiene puertos publicados inesperados.'
+[[ "$php_ports" == 'null' || "$php_ports" == '[]' ]] || fail 'PHP tiene puertos publicados inesperados.'
+[[ "$pg_privileged" == 'false' && "$php_privileged" == 'false' ]] || fail 'Un contenedor tiene privilegios inesperados.'
+
+printf 'Preparando pruebas focalizadas con tiempo y recursos limitados.\n'
+docker_in_vm exec --user 0:0 "$php_container" /bin/sh -c \
+    'chmod -R a+rX /app && chmod -R a-w /app && mkdir -p /tmp/home /app/.phpunit.cache && touch /app/.phpunit.result.cache && chmod -R a+rwX /app/storage /app/bootstrap/cache /app/.phpunit.cache && chmod 666 /app/.phpunit.result.cache && chmod 1777 /tmp/home'
+
+for test_file in \
+    tests/Feature/Filament/EditVehicleTest.php \
+    tests/Feature/Auth/PasswordConfirmationTest.php; do
+    printf 'Ejecutando %s.\n' "$test_file"
+    run_status=0
+    perl -e 'my $seconds = shift; alarm $seconds; exec @ARGV or die $!;' 300 \
+        docker --host "unix://$docker_socket" exec \
+        --user 65532:65532 \
+        --workdir /app \
+        "$php_container" \
+        /usr/bin/env -i \
+        PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+        HOME=/tmp/home \
+        TMPDIR=/tmp \
+        php artisan test --compact "$test_file" || run_status=$?
+
+    if [[ "$run_status" -ne 0 ]]; then
+        fail "La prueba $test_file terminó con código $run_status. Se limpiarán los recursos temporales."
+    fi
+done
+
+printf 'Pruebas terminadas; la limpieza del perfil, contenedores y scratch se ejecutará ahora.\n'
