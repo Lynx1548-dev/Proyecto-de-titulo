@@ -6,6 +6,7 @@ use App\Filament\Resources\Vehicles\VehicleResource;
 use App\Models\Vehicle;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\Page;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Livewire\Attributes\Url;
 use Livewire\WithPagination;
 
@@ -43,7 +44,7 @@ class ListVehicles extends Page
         ];
     }
 
-    public function getVehicles()
+    public function getVehicles(): LengthAwarePaginator
     {
         return Vehicle::query()
             ->withOperationalStatus()

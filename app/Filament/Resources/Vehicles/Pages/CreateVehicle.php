@@ -9,10 +9,13 @@ use App\Models\VehicleModel;
 use App\Models\VehicleVersion;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Validation\ValidationException;
 
 class CreateVehicle extends CreateRecord
 {
     protected static string $resource = VehicleResource::class;
+
+    protected ?bool $hasDatabaseTransactions = true;
 
     public function getTitle(): string
     {
@@ -78,6 +81,12 @@ class CreateVehicle extends CreateRecord
                 'vehicle_category_id' => $category->id,
             ]
         );
+
+        if ($vehicleModel->vehicle_category_id !== $category->id) {
+            throw ValidationException::withMessages([
+                'data.category' => 'Este modelo ya pertenece a otra categoría. Selecciona su categoría actual o indica otro modelo.',
+            ]);
+        }
 
         // Crear un nombre para la versión
         $versionName = sprintf(

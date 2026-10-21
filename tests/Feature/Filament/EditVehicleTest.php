@@ -5,8 +5,10 @@ namespace Tests\Feature\Filament;
 use App\Filament\Resources\Vehicles\Pages\CreateVehicle;
 use App\Filament\Resources\Vehicles\Pages\EditVehicle;
 use App\Filament\Resources\Vehicles\Pages\ListVehicles;
+use App\Filament\Resources\Vehicles\RelationManagers\VehicleMaintenancesRelationManager;
 use App\Filament\Resources\Vehicles\VehicleResource;
 use App\Models\Brand;
+use App\Models\Maintenance;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleCategory;
@@ -58,6 +60,29 @@ class EditVehicleTest extends TestCase
         $this->assertNotSame($filename, basename($storedPath));
         $this->assertSame(pathinfo($filename, PATHINFO_EXTENSION), pathinfo($storedPath, PATHINFO_EXTENSION));
         $this->assertTrue(Storage::disk('public')->exists($storedPath));
+    }
+
+    public function test_create_rejects_a_category_that_conflicts_with_an_existing_model(): void
+    {
+        Storage::fake('public');
+        $existingVehicle = $this->createVehicle();
+        $existingModel = $existingVehicle->vehicleVersion->vehicleModel;
+        $existingCategoryId = $existingModel->vehicle_category_id;
+        $photo = UploadedFile::fake()->image('new-vehicle.jpg');
+
+        Livewire::test(CreateVehicle::class)
+            ->fillForm(array_merge($this->vehicleCreateForm($photo), [
+                'brand' => 'Mercedes-Benz',
+                'model' => 'A200',
+                'category' => 'SUV',
+            ]))
+            ->call('create')
+            ->assertHasFormErrors(['category']);
+
+        $this->assertSame(1, Vehicle::query()->count());
+        $this->assertSame(1, VehicleVersion::query()->count());
+        $this->assertSame($existingCategoryId, $existingModel->fresh()->vehicle_category_id);
+        $this->assertDatabaseMissing('vehicle_categories', ['name' => 'SUV']);
     }
 
     public function test_vehicle_created_in_filament_opens_and_saves_unchanged(): void
@@ -223,6 +248,37 @@ class EditVehicleTest extends TestCase
             ]);
     }
 
+    public function test_vehicle_maintenance_history_shows_all_records_newest_first_and_only_for_that_vehicle(): void
+    {
+        $vehicle = $this->createVehicle();
+        $otherVehicle = $vehicle->replicate();
+        $otherVehicle->license_plate = 'WXYZ34';
+        $otherVehicle->save();
+
+        $this->createMaintenance($vehicle, 'Mantención futura', 'Detalle futuro', '2026-10-05', 'scheduled');
+        $this->createMaintenance($vehicle, 'Mantención cancelada', 'Detalle cancelado', '2026-10-03', 'cancelled');
+        $this->createMaintenance($vehicle, 'Mantención en curso', 'Detalle en curso', '2026-10-04', 'in_progress');
+        $this->createMaintenance($vehicle, 'Mantención realizada', 'Detalle realizado', '2026-10-02', 'completed');
+        $otherMaintenance = $this->createMaintenance($otherVehicle, 'Otro vehículo', 'No debe aparecer', '2026-10-06', 'scheduled');
+        $orderedMaintenances = Maintenance::query()->where('vehicle_id', $vehicle->id)->orderByDesc('due_on')->get();
+
+        Livewire::test(VehicleMaintenancesRelationManager::class, ['ownerRecord' => $vehicle, 'pageClass' => EditVehicle::class])
+            ->assertCanSeeTableRecords($orderedMaintenances, inOrder: true)
+            ->assertCanNotSeeTableRecords([$otherMaintenance])
+            ->assertSee('Detalle futuro')
+            ->assertSee('Detalle cancelado')
+            ->assertSee('Detalle en curso')
+            ->assertSee('Detalle realizado');
+    }
+
+    public function test_vehicle_maintenance_history_shows_an_empty_state_without_maintenance_records(): void
+    {
+        Livewire::test(VehicleMaintenancesRelationManager::class, [
+            'ownerRecord' => $this->createVehicle(),
+            'pageClass' => EditVehicle::class,
+        ])->assertSee('Este vehículo no tiene mantenciones registradas');
+    }
+
     public function test_price_and_status_can_be_saved_without_replacing_the_version(): void
     {
         $vehicle = $this->createVehicle();
@@ -331,6 +387,22 @@ class EditVehicleTest extends TestCase
             ->assertSet('paginators.page', 1)
             ->assertSee('ABCD12')
             ->assertDontSee('TEST0');
+    }
+
+    private function createMaintenance(Vehicle $vehicle, string $title, string $description, string $dueOn, string $status): Maintenance
+    {
+        $startedAt = in_array($status, ['in_progress', 'completed'], true) ? now()->subHour() : null;
+
+        return Maintenance::create([
+            'vehicle_id' => $vehicle->id,
+            'user_id' => auth()->id(),
+            'title' => $title,
+            'description' => $description,
+            'due_on' => $dueOn,
+            'started_at' => $startedAt,
+            'completed_at' => $status === 'completed' ? now() : null,
+            'status' => $status,
+        ]);
     }
 
     private function vehicleCreateForm(UploadedFile $image): array
