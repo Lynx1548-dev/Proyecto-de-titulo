@@ -51,6 +51,9 @@ boost.json
 .github/copilot-instructions.md
 
 # Local AI-generated remediation and review notes
+/auditoria-seguridad/
+/INFORME_PRUEBA_Q01_RF10_2026-10-20.md
+/PLAN_CIERRE_AUDITORIA_SEGURIDAD.md
 AVANCE_REMEDIACION.md
 ISSUES_REMEDIACION_GITHUB.md
 PLAN_REMEDIACION_LARAVEL.md
