@@ -8,7 +8,9 @@ use App\Filament\Resources\Vehicles\Pages\ListVehicles;
 use App\Filament\Resources\Vehicles\RelationManagers\VehicleMaintenancesRelationManager;
 use App\Filament\Resources\Vehicles\VehicleResource;
 use App\Models\Brand;
+use App\Models\Customer;
 use App\Models\Maintenance;
+use App\Models\Rental;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleCategory;
@@ -18,6 +20,7 @@ use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -293,6 +296,54 @@ class EditVehicleTest extends TestCase
         $this->assertFalse($vehicle->fresh()->is_active);
         $this->assertSame($vehicle->vehicle_version_id, $vehicle->fresh()->vehicle_version_id);
         $this->assertSame(1, VehicleVersion::count());
+    }
+
+    public function test_vehicle_can_be_disabled_with_existing_rentals_without_changing_them_or_accepting_requests(): void
+    {
+        $vehicle = $this->createVehicle();
+        $customer = Customer::create(['rut' => '123456789', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'ana@example.com']);
+        $userId = User::factory()->create()->id;
+        $activeRental = Rental::create([
+            'vehicle_id' => $vehicle->id, 'customer_id' => $customer->id,
+            'created_by_user_id' => $userId, 'start_date' => '2026-10-01', 'end_date' => '2026-10-04',
+            'agreed_daily_rate' => 45000, 'status' => 'active', 'delivered_at' => now(),
+        ]);
+        $reservedRental = Rental::create([
+            'vehicle_id' => $vehicle->id, 'customer_id' => $customer->id,
+            'created_by_user_id' => $userId, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06',
+            'agreed_daily_rate' => 45000, 'status' => 'reserved',
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
+
+        Livewire::test(EditVehicle::class, ['record' => $vehicle->id])
+            ->fillForm(['is_disabled' => true])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertFalse($vehicle->fresh()->is_active);
+        $this->assertSame('active', $activeRental->fresh()->status);
+        $this->assertSame($customer->id, $activeRental->fresh()->customer_id);
+        $this->assertSame('2026-10-01', $activeRental->fresh()->start_date->toDateString());
+        $this->assertSame('2026-10-04', $activeRental->fresh()->end_date->toDateString());
+        $this->assertSame('45000.00', $activeRental->fresh()->agreed_daily_rate);
+        $this->assertNotNull($activeRental->fresh()->delivered_at);
+        $this->assertSame('reserved', $reservedRental->fresh()->status);
+        $this->assertSame($customer->id, $reservedRental->fresh()->customer_id);
+        $this->assertSame('2026-10-04', $reservedRental->fresh()->start_date->toDateString());
+        $this->assertSame('2026-10-06', $reservedRental->fresh()->end_date->toDateString());
+        $this->assertSame('45000.00', $reservedRental->fresh()->agreed_daily_rate);
+
+        $startDate = now('America/Santiago')->addDays(2)->toDateString();
+        $endDate = now('America/Santiago')->addDays(4)->toDateString();
+        $url = URL::temporarySignedRoute('rental.request', now()->addHours(2), [
+            'vehicle' => $vehicle->id, 'start_date' => $startDate, 'end_date' => $endDate,
+        ]);
+        $this->post($url, [
+            'nombre' => 'Ana', 'apellido' => 'Pérez', 'rut' => '12.345.678-9',
+            'correo' => 'ana@example.com', 'telefono' => '+56 9 1234 5678',
+        ])->assertSessionHasErrors('availability');
+        $this->assertDatabaseCount('reservation_requests', 0);
     }
 
     public function test_specification_changes_do_not_modify_another_vehicle_sharing_the_version(): void
