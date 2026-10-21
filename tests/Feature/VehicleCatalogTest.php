@@ -35,6 +35,7 @@ use App\Services\VehicleMaintenance;
 use Filament\Facades\Filament;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -43,6 +44,7 @@ use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
 use Livewire\Livewire;
+use Symfony\Component\Mailer\SentMessage;
 use Tests\TestCase;
 
 class VehicleCatalogTest extends TestCase
@@ -314,6 +316,38 @@ class VehicleCatalogTest extends TestCase
         $this->assertDatabaseCount('jobs', 0);
     }
 
+    public function test_duplicate_acknowledgements_preserve_contacts_and_the_local_mail_capture_has_positive_controls(): void
+    {
+        config(['queue.default' => 'database', 'mail.default' => 'array']);
+        $vehicle = $this->vehicle();
+        $url = $this->requestUrl($vehicle->id);
+        $confirmation = 'Solicitud recibida. Nuestro equipo la revisará y se pondrá en contacto contigo.';
+        $transport = Mail::mailer('array')->getSymfonyTransport();
+        $this->assertInstanceOf(ArrayTransport::class, $transport);
+        $recipient = fn (SentMessage $message): string => $message->getEnvelope()->getRecipients()[0]->getAddress();
+
+        $this->post($url, $this->contact())->assertRedirect()->assertSessionHas('success', $confirmation);
+        $this->assertDatabaseCount('jobs', 1);
+        $this->artisan('queue:work', ['connection' => 'database', '--once' => true, '--tries' => 1, '--sleep' => 0])->assertExitCode(0);
+        $this->assertSame(['ana@example.com'], $transport->messages()->map($recipient)->all());
+        $this->assertDatabaseCount('jobs', 0);
+
+        $duplicate = array_replace($this->contact(), ['correo' => 'observador@example.test', 'telefono' => '+56 9 0000 0000']);
+        $this->post($url, $duplicate)->assertRedirect()->assertSessionHas('success', $confirmation);
+        $this->assertDatabaseCount('jobs', 0);
+        $this->assertDatabaseCount('reservation_requests', 1);
+        $this->assertDatabaseHas('reservation_requests', ['vehicle_id' => $vehicle->id, 'contact_email' => 'ana@example.com', 'contact_phone' => '+56 9 1234 5678']);
+        $this->assertSame(['ana@example.com'], $transport->messages()->map($recipient)->all());
+
+        $controlVehicle = $this->vehicle();
+        $this->post($this->requestUrl($controlVehicle->id), $duplicate)->assertRedirect()->assertSessionHas('success', $confirmation);
+        $this->assertDatabaseCount('jobs', 1);
+        $this->artisan('queue:work', ['connection' => 'database', '--once' => true, '--tries' => 1, '--sleep' => 0])->assertExitCode(0);
+        $this->assertSame(['ana@example.com', 'observador@example.test'], $transport->messages()->map($recipient)->all());
+        $this->assertDatabaseCount('jobs', 0);
+        $this->assertDatabaseCount('failed_jobs', 0);
+    }
+
     public function test_new_requests_notify_active_staff_once_without_exposing_contact_data(): void
     {
         $vehicle = $this->vehicle();
@@ -406,6 +440,23 @@ class VehicleCatalogTest extends TestCase
         $this->actingAs(User::factory()->create());
         Livewire::test(ListReservationRequests::class)->assertSuccessful()->assertCanSeeTableRecords([$reservation])->assertSee('Pendiente');
         Livewire::test(ViewReservationRequest::class, ['record' => $reservation->id])->assertSuccessful()->assertSee('ana@example.com')->assertSee('04/10/2026')->assertSee('Av. República 123, Limache');
+    }
+
+    public function test_filament_shows_the_current_estimate_for_the_requested_period(): void
+    {
+        $request = $this->pendingRequest('2026-10-04', '2026-10-06');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create());
+
+        $this->assertSame(90000.0, $request->estimatedAmount());
+        Livewire::test(ListReservationRequests::class)->assertSee('Monto estimado')->assertSee('90.000');
+
+        $request->vehicle->update(['daily_rate' => 50000]);
+        $this->assertSame(100000.0, $request->fresh()->estimatedAmount());
+        Livewire::test(ViewReservationRequest::class, ['record' => $request->id])->assertSee('Monto estimado')->assertSee('100.000');
+
+        $sameDayRequest = $this->pendingRequest('2026-10-04', '2026-10-04');
+        $this->assertSame(45000.0, $sameDayRequest->estimatedAmount());
     }
 
     public function test_unsigned_request_link_recovers_the_period_selected_on_home(): void
@@ -762,13 +813,67 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame('cancelled', $reserved->fresh()->status);
     }
 
+    public function test_same_day_rental_can_start_and_finishes_on_its_requested_date(): void
+    {
+        $request = $this->pendingRequest('2026-10-01', '2026-10-01');
+        Mail::fake();
+        $rental = app(RentalWorkflow::class)->approve($request, User::factory()->create()->id);
+
+        app(RentalWorkflow::class)->start($rental);
+
+        $this->assertSame('active', $rental->fresh()->status);
+    }
+
     public function test_future_reservations_only_block_overlapping_ranges_including_boundaries(): void
     {
         $request = $this->pendingRequest('2026-11-01', '2026-11-02');
         $this->rental(['vehicle_id' => $request->vehicle_id, 'start_date' => '2026-11-01', 'end_date' => '2026-11-02', 'status' => 'reserved']);
-        foreach ([['2026-10-04', '2026-10-06', 1], ['2026-10-31', '2026-11-01', 0], ['2026-11-01', '2026-11-02', 0], ['2026-11-02', '2026-11-03', 0], ['2026-11-03', '2026-11-05', 1]] as [$start, $end, $count]) {
+        foreach ([['2026-10-04', '2026-10-06', 1], ['2026-10-31', '2026-11-01', 1], ['2026-11-01', '2026-11-02', 0], ['2026-11-02', '2026-11-03', 1], ['2026-11-03', '2026-11-05', 1]] as [$start, $end, $count]) {
             $this->get('/?start_date='.$start.'&end_date='.$end)->assertInertia(fn (Assert $page) => $page->has('vehicles.data', $count));
         }
+    }
+
+    public function test_single_day_rentals_block_only_their_calendar_day(): void
+    {
+        $vehicle = $this->vehicle();
+        $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-11-01', 'end_date' => '2026-11-01', 'status' => 'reserved']);
+
+        $this->assertFalse(Vehicle::query()->whereKey($vehicle->id)->availableBetween('2026-11-01', '2026-11-01')->exists());
+        $this->assertFalse(Vehicle::query()->whereKey($vehicle->id)->availableBetween('2026-11-01', '2026-11-02')->exists());
+        $this->assertTrue(Vehicle::query()->whereKey($vehicle->id)->availableBetween('2026-11-02', '2026-11-02')->exists());
+        $this->assertTrue(Vehicle::query()->whereKey($vehicle->id)->availableBetween('2026-11-02', '2026-11-03')->exists());
+    }
+
+    public function test_reserved_rental_cannot_start_on_its_exclusive_return_date(): void
+    {
+        $request = $this->pendingRequest('2026-10-01', '2026-10-02');
+        $rental = app(RentalWorkflow::class)->approve($request, User::factory()->create()->id);
+        $this->travel(1)->days();
+
+        try {
+            app(RentalWorkflow::class)->start($rental);
+            $this->fail('A rental cannot start on its exclusive return date.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('workflow', $exception->errors());
+        }
+
+        $this->assertSame('reserved', $rental->fresh()->status);
+    }
+
+    public function test_request_and_approval_allow_a_rental_to_begin_on_the_previous_return_date(): void
+    {
+        $vehicle = $this->vehicle();
+        $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-03', 'status' => 'reserved']);
+        $url = URL::temporarySignedRoute('rental.request', now()->addHours(2), [
+            'vehicle' => $vehicle->id, 'start_date' => '2026-10-03', 'end_date' => '2026-10-05',
+        ]);
+
+        $this->post($url, $this->contact())->assertRedirect();
+        $request = ReservationRequest::firstOrFail();
+        $rental = app(RentalWorkflow::class)->approve($request, User::factory()->create()->id);
+
+        $this->assertSame('reserved', $rental->fresh()->status);
+        $this->assertSame('2026-10-03', $rental->fresh()->start_date->toDateString());
     }
 
     public function test_pending_requests_do_not_block_dates(): void

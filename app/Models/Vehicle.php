@@ -63,11 +63,9 @@ class Vehicle extends Model
             ->whereDoesntHave('rentals', function (Builder $rentals) use ($startDate, $endDate): void {
                 $rentals->whereIn('status', ['reserved', 'active'])
                     ->where(function (Builder $conflicts) use ($startDate, $endDate): void {
-                        $conflicts->overdue()
-                            ->orWhere(function (Builder $period) use ($startDate, $endDate): void {
-                                $period->where('start_date', '<=', $endDate)
-                                    ->where('end_date', '>=', $startDate);
-                            });
+                        $conflicts->overdue()->orWhere(function (Builder $period) use ($startDate, $endDate): void {
+                            $period->overlappingPeriod($startDate, $endDate);
+                        });
                     });
             })
             ->whereDoesntHave('maintenances', function (Builder $maintenances) use ($endDate): void {

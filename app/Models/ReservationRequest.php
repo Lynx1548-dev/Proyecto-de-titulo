@@ -17,6 +17,13 @@ class ReservationRequest extends Model
         return ['start_date' => 'date:Y-m-d', 'end_date' => 'date:Y-m-d', 'resolved_at' => 'datetime'];
     }
 
+    public function estimatedAmount(): float
+    {
+        $billableDays = max(1, (int) $this->start_date->diffInDays($this->end_date));
+
+        return (float) $this->vehicle->daily_rate * $billableDays;
+    }
+
     public function vehicle(): BelongsTo
     {
         return $this->belongsTo(Vehicle::class);

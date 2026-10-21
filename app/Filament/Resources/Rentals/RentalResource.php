@@ -51,7 +51,7 @@ class RentalResource extends Resource
             Action::make('start')->label('Registrar entrega')->color('success')->requiresConfirmation()
                 ->modalHeading('Registrar entrega del vehículo')
                 ->modalDescription('Confirma que el vehículo fue entregado al cliente. El arriendo pasará a activo y se enviará una confirmación.')
-                ->visible(fn (Rental $record) => $record->status === 'reserved' && $record->start_date->toDateString() <= now('America/Santiago')->toDateString() && $record->end_date->toDateString() >= now('America/Santiago')->toDateString())
+                ->visible(fn (Rental $record) => $record->canStartToday())
                 ->action(fn (Rental $record) => ReservationRequestResource::runWorkflow(fn () => app(RentalWorkflow::class)->start($record), 'Entrega registrada y arriendo iniciado')),
             Action::make('complete')->label('Finalizar arriendo')->requiresConfirmation()
                 ->modalDescription('Confirma que el vehículo fue devuelto. El arriendo pasará al historial.')

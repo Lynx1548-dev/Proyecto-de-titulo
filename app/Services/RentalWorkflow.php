@@ -61,8 +61,7 @@ class RentalWorkflow
         DB::transaction(function () use ($rental) {
             $rental = Rental::query()->whereKey($rental->id)->lockForUpdate()->firstOrFail();
             $this->ensure($rental->status === 'reserved', 'Este arriendo ya no está reservado.');
-            $today = now('America/Santiago')->toDateString();
-            $this->ensure($rental->start_date->toDateString() <= $today && $rental->end_date->toDateString() >= $today, 'Solo puedes iniciar el arriendo dentro de su período solicitado.');
+            $this->ensure($rental->canStartToday(), 'Solo puedes iniciar el arriendo dentro de su período solicitado.');
             $rental->update(['status' => 'active', 'delivered_at' => now()]);
             Mail::to($rental->customer->email)->queue(new RentalStartedMail($rental));
         });

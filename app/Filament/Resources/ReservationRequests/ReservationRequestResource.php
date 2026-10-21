@@ -55,6 +55,8 @@ class ReservationRequestResource extends Resource
             TextColumn::make('vehicle.license_plate')->label('Patente')->searchable(),
             TextColumn::make('start_date')->label('Retiro')->date('d/m/Y')->sortable(),
             TextColumn::make('end_date')->label('Devolución')->date('d/m/Y')->sortable(),
+            TextColumn::make('estimated_amount')->label('Monto estimado')
+                ->state(fn (ReservationRequest $record): float => $record->estimatedAmount())->money('CLP'),
             TextColumn::make('status')->label('Estado')->badge()->formatStateUsing(fn (string $state) => self::STATUSES[$state] ?? $state)
                 ->color(fn (string $state) => match ($state) {
                     'approved' => 'success', 'rejected' => 'danger', default => 'warning'
@@ -108,6 +110,8 @@ class ReservationRequestResource extends Resource
                 TextEntry::make('vehicle.license_plate')->label('Patente'),
                 TextEntry::make('start_date')->label('Fecha de retiro')->date('d/m/Y'),
                 TextEntry::make('end_date')->label('Fecha de devolución')->date('d/m/Y'),
+                TextEntry::make('estimated_amount')->label('Monto estimado')
+                    ->state(fn (ReservationRequest $record): float => $record->estimatedAmount())->money('CLP'),
                 TextEntry::make('status')->label('Estado')->formatStateUsing(fn (string $state) => self::STATUSES[$state] ?? $state),
                 TextEntry::make('resolution_source')->label('Origen de resolución')->formatStateUsing(fn (?string $state) => match ($state) {
                     'manual' => 'Manual', 'automatic_timeout' => 'Automática (plazo)', default => 'Pendiente'
