@@ -2,6 +2,10 @@
 set -Eeuo pipefail
 umask 077
 
+readonly max_file_size_bytes=67108864
+# shortcut: the 8 GiB cap may reject larger trusted archives; increase only after checking their size and retaining the sandbox limits.
+readonly max_vm_disk_gib=8
+
 fail() {
     printf 'ERROR: %s\n' "$*" >&2
     exit 1
@@ -53,6 +57,9 @@ run_id="$(uuidgen | tr '[:upper:]' '[:lower:]' | tr -d '-')"
 profile="rentacar-test-$run_id"
 php_container="rentacar-php-$run_id"
 postgres_container="rentacar-pg-$run_id"
+copy_container="rentacar-copy-$run_id"
+app_volume="rentacar-app-$run_id"
+app_volume_created=0
 profile_created=0
 scratch=''
 docker_socket="$HOME/.colima/$profile/docker.sock"
@@ -77,7 +84,10 @@ cleanup() {
     set +e
 
     if [[ -S "$docker_socket" ]]; then
-        docker --host "unix://$docker_socket" rm -f "$php_container" "$postgres_container" >/dev/null 2>&1 || true
+        docker --host "unix://$docker_socket" rm -f "$php_container" "$postgres_container" "$copy_container" >/dev/null 2>&1 || true
+        if [[ "$app_volume_created" -eq 1 ]]; then
+            docker --host "unix://$docker_socket" volume rm "$app_volume" >/dev/null 2>&1 || true
+        fi
     fi
 
     if [[ "$profile_created" -eq 1 ]]; then
@@ -119,7 +129,8 @@ colima start "$profile" \
     --runtime docker \
     --cpu 2 \
     --memory 4 \
-    --disk 20 \
+    --disk "$max_vm_disk_gib" \
+    --root-disk "$max_vm_disk_gib" \
     --mount none \
     --ssh-agent=false \
     --ssh-config=false \
@@ -145,10 +156,46 @@ for image_id in "$php_image_id" "$postgres_image_id"; do
     [[ "$image_platform" == "linux/$expected_arch" ]] || fail "Arquitectura de imagen inesperada: $image_platform; se esperaba linux/$expected_arch."
 done
 
-php_version="$(docker_in_vm run --rm --network none --memory 256m --cpus 1 --pids-limit 32 --cap-drop ALL --security-opt no-new-privileges --entrypoint php "$php_image_id" -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')"
+php_version="$(
+    docker_in_vm run --rm \
+        --network none \
+        --read-only \
+        --memory 256m \
+        --cpus 1 \
+        --pids-limit 32 \
+        --ulimit "fsize=$max_file_size_bytes:$max_file_size_bytes" \
+        --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
+        --cap-drop ALL \
+        --security-opt no-new-privileges \
+        --entrypoint php "$php_image_id" \
+        -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;'
+)"
 [[ "$php_version" == '8.5' ]] || fail "La imagen PHP debe ser 8.5; se encontró $php_version."
-docker_in_vm run --rm --network none --memory 256m --cpus 1 --pids-limit 32 --cap-drop ALL --security-opt no-new-privileges --entrypoint php "$php_image_id" -m | grep -qx 'pdo_pgsql' || fail 'La imagen PHP no incluye pdo_pgsql.'
-postgres_version="$(docker_in_vm run --rm --network none --memory 256m --cpus 1 --pids-limit 32 --cap-drop ALL --security-opt no-new-privileges --entrypoint postgres "$postgres_image_id" --version)"
+docker_in_vm run --rm \
+    --network none \
+    --read-only \
+    --memory 256m \
+    --cpus 1 \
+    --pids-limit 32 \
+    --ulimit "fsize=$max_file_size_bytes:$max_file_size_bytes" \
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
+    --cap-drop ALL \
+    --security-opt no-new-privileges \
+    --entrypoint php "$php_image_id" -m | grep -qx 'pdo_pgsql' || fail 'La imagen PHP no incluye pdo_pgsql.'
+postgres_version="$(
+    docker_in_vm run --rm \
+        --network none \
+        --read-only \
+        --memory 256m \
+        --cpus 1 \
+        --pids-limit 32 \
+        --ulimit "fsize=$max_file_size_bytes:$max_file_size_bytes" \
+        --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
+        --tmpfs /var/run/postgresql:rw,nosuid,nodev,noexec,size=16m,mode=1777 \
+        --cap-drop ALL \
+        --security-opt no-new-privileges \
+        --entrypoint postgres "$postgres_image_id" --version
+)"
 [[ "$postgres_version" == *' 17.'* ]] || fail "La imagen PostgreSQL debe ser versión 17; se encontró: $postgres_version"
 printf 'PHP: %s (%s; %s)\nPostgreSQL: %s (%s; %s)\n' \
     "$RENTACAR_PHP_IMAGE_SOURCE" "$RENTACAR_PHP_IMAGE_REF" "$php_image_id" \
@@ -206,16 +253,21 @@ mkdir -p \
     "$scratch/app/storage/framework/testing/disks/other" \
     "$scratch/app/storage/framework/views" \
     "$scratch/app/storage/logs" \
-    "$scratch/app/bootstrap/cache"
+    "$scratch/app/bootstrap/cache" \
+    "$scratch/app/.phpunit.cache"
 
 printf 'Iniciando PostgreSQL efímero en namespace sin red externa.\n'
 docker_in_vm run --detach \
     --name "$postgres_container" \
     --network none \
+    --read-only \
     --memory 1g \
     --cpus 1 \
     --pids-limit 128 \
+    --ulimit "fsize=$max_file_size_bytes:$max_file_size_bytes" \
     --security-opt no-new-privileges \
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
+    --tmpfs /var/run/postgresql:rw,nosuid,nodev,noexec,size=16m,mode=1777 \
     --tmpfs /var/lib/postgresql/data:rw,nosuid,nodev,noexec,size=536870912,mode=1777 \
     --env POSTGRES_USER=postgres \
     --env POSTGRES_DB=postgres \
@@ -239,19 +291,50 @@ docker_in_vm exec "$postgres_container" psql -v ON_ERROR_STOP=1 -U postgres -d p
 role_is_superuser="$(docker_in_vm exec "$postgres_container" psql -At -U postgres -d postgres -c "SELECT rolsuper FROM pg_roles WHERE rolname = 'rentacar_testing'")"
 [[ "$role_is_superuser" == 'f' ]] || fail 'El rol de prueba no quedó como no-superusuario.'
 
-printf 'Iniciando contenedor PHP aislado.\n'
+printf 'Preparando el volumen de código inmutable dentro de la VM.\n'
+docker_in_vm volume create "$app_volume" >/dev/null
+app_volume_created=1
+docker_in_vm run --detach \
+    --name "$copy_container" \
+    --network none \
+    --read-only \
+    --memory 512m \
+    --cpus 1 \
+    --pids-limit 64 \
+    --ulimit "fsize=$max_file_size_bytes:$max_file_size_bytes" \
+    --cap-drop ALL \
+    --security-opt no-new-privileges \
+    --mount "type=volume,source=$app_volume,target=/app" \
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
+    --entrypoint /bin/sh \
+    "$php_image_id" -c 'sleep 2147483647' >/dev/null
+docker_in_vm cp "$scratch/app/." "$copy_container:/app"
+docker_in_vm exec --user 0:0 "$copy_container" /bin/sh -c \
+    'test ! -e /app/.phpunit.result.cache && \
+        test ! -L /app/.phpunit.result.cache && \
+        ln -s /tmp/phpunit.result.cache /app/.phpunit.result.cache && \
+        chmod -R a+rX /app && \
+        chmod -R a-w /app'
+docker_in_vm rm -f "$copy_container" >/dev/null
+
+printf 'Iniciando contenedor PHP aislado con raíz y código de solo lectura.\n'
 docker_in_vm run --detach \
     --name "$php_container" \
     --network "container:$postgres_container" \
+    --read-only \
     --memory 2g \
     --cpus 2 \
     --pids-limit 128 \
+    --ulimit "fsize=$max_file_size_bytes:$max_file_size_bytes" \
     --cap-drop ALL \
     --security-opt no-new-privileges \
-    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
+    --mount "type=volume,source=$app_volume,target=/app,readonly" \
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777 \
+    --tmpfs /app/storage:rw,nosuid,nodev,noexec,size=128m,mode=1777 \
+    --tmpfs /app/bootstrap/cache:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
+    --tmpfs /app/.phpunit.cache:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
     --entrypoint /bin/sh \
     "$php_image_id" -c 'sleep 2147483647' >/dev/null
-docker_in_vm cp "$scratch/app/." "$php_container:/app"
 
 pg_id="$(docker_in_vm inspect --format '{{.Id}}' "$postgres_container")"
 pg_network="$(docker_in_vm inspect --format '{{.HostConfig.NetworkMode}}' "$postgres_container")"
@@ -262,16 +345,37 @@ pg_ports="$(docker_in_vm inspect --format '{{json .HostConfig.PortBindings}}' "$
 php_ports="$(docker_in_vm inspect --format '{{json .HostConfig.PortBindings}}' "$php_container")"
 pg_privileged="$(docker_in_vm inspect --format '{{.HostConfig.Privileged}}' "$postgres_container")"
 php_privileged="$(docker_in_vm inspect --format '{{.HostConfig.Privileged}}' "$php_container")"
+pg_rootfs_readonly="$(docker_in_vm inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$postgres_container")"
+php_rootfs_readonly="$(docker_in_vm inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$php_container")"
+php_app_mount_rw="$(docker_in_vm inspect --format '{{range .Mounts}}{{if eq .Destination "/app"}}{{.RW}}{{end}}{{end}}' "$php_container")"
+pg_fsize="$(docker_in_vm inspect --format '{{range .HostConfig.Ulimits}}{{if eq .Name "fsize"}}{{.Soft}}:{{.Hard}}{{end}}{{end}}' "$postgres_container")"
+php_fsize="$(docker_in_vm inspect --format '{{range .HostConfig.Ulimits}}{{if eq .Name "fsize"}}{{.Soft}}:{{.Hard}}{{end}}{{end}}' "$php_container")"
 [[ "$pg_network" == 'none' && "$php_network" == "container:$pg_id" ]] || fail 'La topología de red no coincide con la configuración aislada.'
 [[ "$pg_binds" == 'null' || "$pg_binds" == '[]' ]] || fail 'PostgreSQL tiene bind mounts inesperados.'
 [[ "$php_binds" == 'null' || "$php_binds" == '[]' ]] || fail 'PHP tiene bind mounts inesperados.'
 [[ "$pg_ports" == 'null' || "$pg_ports" == '[]' ]] || fail 'PostgreSQL tiene puertos publicados inesperados.'
 [[ "$php_ports" == 'null' || "$php_ports" == '[]' ]] || fail 'PHP tiene puertos publicados inesperados.'
 [[ "$pg_privileged" == 'false' && "$php_privileged" == 'false' ]] || fail 'Un contenedor tiene privilegios inesperados.'
+[[ "$pg_rootfs_readonly" == 'true' && "$php_rootfs_readonly" == 'true' ]] || fail 'La raíz de un contenedor no está montada como solo lectura.'
+[[ "$php_app_mount_rw" == 'false' ]] || fail 'El código PHP no está montado como solo lectura.'
+[[ "$pg_fsize" == "$max_file_size_bytes:$max_file_size_bytes" && \
+    "$php_fsize" == "$max_file_size_bytes:$max_file_size_bytes" ]] || fail 'El límite de tamaño de archivo no coincide con el máximo configurado.'
 
-printf 'Preparando pruebas focalizadas con tiempo y recursos limitados.\n'
+printf 'Preparando scratch escribible en tmpfs para las pruebas.\n'
 docker_in_vm exec --user 0:0 "$php_container" /bin/sh -c \
-    'chmod -R a+rX /app && chmod -R a-w /app && mkdir -p /tmp/home /app/.phpunit.cache && touch /app/.phpunit.result.cache && chmod -R a+rwX /app/storage /app/bootstrap/cache /app/.phpunit.cache && chmod 666 /app/.phpunit.result.cache && chmod 1777 /tmp/home'
+    'mkdir -p \
+        /tmp/home \
+        /app/storage/app/public \
+        /app/storage/framework/cache/data \
+        /app/storage/framework/sessions \
+        /app/storage/framework/testing/disks/public \
+        /app/storage/framework/testing/disks/other \
+        /app/storage/framework/views \
+        /app/storage/logs \
+        /app/bootstrap/cache \
+        /app/.phpunit.cache && \
+        chmod -R a+rwX /app/storage /app/bootstrap/cache /app/.phpunit.cache && \
+        chmod 1777 /tmp/home'
 
 for test_file in \
     tests/Feature/Filament/EditVehicleTest.php \
