@@ -10,11 +10,13 @@ use Filament\Auth\Pages\PasswordReset\ResetPassword as ResetPasswordPage;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Session\DatabaseSessionHandler;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -171,11 +173,15 @@ class PasswordResetTest extends TestCase
     {
         Notification::fake();
         config(['session.driver' => 'database']);
-        $user = User::factory()->create(['password' => 'old-password']);
-        $otherUser = User::factory()->create();
+        $user = User::factory()->create(['password' => 'old-password', 'role' => 'admin', 'is_active' => true]);
+        $otherUser = User::factory()->create(['role' => 'admin', 'is_active' => true]);
         $firstSession = $this->persistAuthenticatedSession($user);
         $secondSession = $this->persistAuthenticatedSession($user);
         $otherSession = $this->persistAuthenticatedSession($otherUser);
+        $this->getAdminWithSession($firstSession)->assertOk();
+        $this->getAdminWithSession($secondSession)->assertOk();
+        $this->getAdminWithSession($otherSession)->assertOk();
+        $this->assertInstanceOf(DatabaseSessionHandler::class, app('session')->driver()->getHandler());
         $this->assertDatabaseHas('sessions', ['id' => $firstSession, 'user_id' => $user->id]);
         $this->assertDatabaseHas('sessions', ['id' => $secondSession, 'user_id' => $user->id]);
         $this->assertDatabaseHas('sessions', ['id' => $otherSession, 'user_id' => $otherUser->id]);
@@ -190,17 +196,19 @@ class PasswordResetTest extends TestCase
         $this->assertDatabaseMissing('sessions', ['id' => $secondSession]);
         $this->assertDatabaseHas('sessions', ['id' => $otherSession, 'user_id' => $otherUser->id]);
 
-        $this->withCookie(config('session.cookie'), $firstSession)->get('/profile')->assertRedirect(route('login'));
-        $this->withCookie(config('session.cookie'), $secondSession)->get('/admin')->assertRedirect(route('filament.admin.auth.login'));
+        $this->getAdminWithSession($firstSession)->assertRedirect(route('filament.admin.auth.login'));
+        $this->getAdminWithSession($secondSession)->assertRedirect(route('filament.admin.auth.login'));
+        $this->getAdminWithSession($otherSession)->assertOk();
     }
 
     public function test_invalid_reset_preserves_database_sessions(): void
     {
         Notification::fake();
         config(['session.driver' => 'database']);
-        $user = User::factory()->create(['password' => 'old-password']);
+        $user = User::factory()->create(['password' => 'old-password', 'role' => 'admin', 'is_active' => true]);
         $sessionId = $this->persistAuthenticatedSession($user);
         $originalHash = $user->password;
+        $this->getAdminWithSession($sessionId)->assertOk();
 
         Livewire::test(ResetPasswordPage::class, ['email' => $user->email, 'token' => 'invalid-token'])
             ->fillForm(['password' => 'new-password', 'passwordConfirmation' => 'new-password'])
@@ -208,6 +216,28 @@ class PasswordResetTest extends TestCase
 
         $this->assertDatabaseHas('sessions', ['id' => $sessionId, 'user_id' => $user->id]);
         $this->assertSame($originalHash, $user->fresh()->password);
+        $this->getAdminWithSession($sessionId)->assertOk();
+    }
+
+    private function getAdminWithSession(string $sessionId): TestResponse
+    {
+        $this->resetHttpSessionState();
+
+        try {
+            return $this->withCookie(config('session.cookie'), $sessionId)->get('/admin');
+        } finally {
+            $this->resetHttpSessionState();
+        }
+    }
+
+    private function resetHttpSessionState(): void
+    {
+        $sessionManager = app('session');
+        $sessionManager->forgetDrivers();
+        app()->instance('session.store', $sessionManager->driver());
+        Auth::forgetGuards();
+        app()->forgetInstance('auth.driver');
+
     }
 
     private function expectedResetLinkNotification(): FilamentNotification
