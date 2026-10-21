@@ -576,6 +576,67 @@ class VehicleCatalogTest extends TestCase
         Livewire::test(ReservationRequestHistory::class)->assertCanSeeTableRecords([$request]);
     }
 
+    public function test_manual_rejection_email_waits_for_the_outer_transaction_to_commit(): void
+    {
+        $request = $this->pendingRequest();
+        $user = User::factory()->create();
+        config(['queue.default' => 'database', 'queue.connections.database.after_commit' => false, 'mail.default' => 'array']);
+        $transport = Mail::mailer('array')->getSymfonyTransport();
+        $this->assertInstanceOf(ArrayTransport::class, $transport);
+
+        DB::beginTransaction();
+        try {
+            app(RentalWorkflow::class)->reject($request, $user->id, 'Vehículo no disponible');
+
+            $this->assertDatabaseHas('reservation_requests', ['id' => $request->id, 'status' => 'rejected', 'resolution_source' => 'manual']);
+            $this->assertDatabaseCount('jobs', 0);
+            $this->assertCount(0, $transport->messages());
+            DB::commit();
+        } finally {
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+        }
+
+        $this->assertDatabaseHas('reservation_requests', ['id' => $request->id, 'status' => 'rejected', 'resolved_by_user_id' => $user->id, 'rejection_reason' => 'Vehículo no disponible']);
+        $this->assertDatabaseCount('rentals', 0);
+        $this->assertDatabaseCount('jobs', 1);
+        $this->assertCount(0, $transport->messages());
+        $this->artisan('queue:work', ['connection' => 'database', '--once' => true, '--tries' => 1, '--sleep' => 0])->assertExitCode(0);
+        $this->assertSame(['ana@example.com'], $transport->messages()->map(fn (SentMessage $message): string => $message->getEnvelope()->getRecipients()[0]->getAddress())->all());
+        $this->assertDatabaseCount('jobs', 0);
+        $this->assertDatabaseCount('failed_jobs', 0);
+    }
+
+    public function test_rolling_back_manual_rejection_discards_its_state_and_email(): void
+    {
+        $request = $this->pendingRequest();
+        $user = User::factory()->create();
+        config(['queue.default' => 'database', 'queue.connections.database.after_commit' => false, 'mail.default' => 'array']);
+        $transport = Mail::mailer('array')->getSymfonyTransport();
+        $this->assertInstanceOf(ArrayTransport::class, $transport);
+
+        DB::beginTransaction();
+        try {
+            app(RentalWorkflow::class)->reject($request, $user->id, 'Vehículo no disponible');
+
+            $this->assertDatabaseCount('jobs', 0);
+        } finally {
+            DB::rollBack();
+        }
+
+        $this->assertDatabaseHas('reservation_requests', [
+            'id' => $request->id, 'status' => 'pending', 'resolved_by_user_id' => null,
+            'resolved_at' => null, 'resolution_source' => null, 'rejection_reason' => null,
+        ]);
+        $this->assertDatabaseCount('rentals', 0);
+        $this->assertDatabaseCount('jobs', 0);
+        DB::beginTransaction();
+        DB::commit();
+        $this->assertDatabaseCount('jobs', 0);
+        $this->assertCount(0, $transport->messages());
+    }
+
     public function test_approval_email_is_discarded_when_the_transaction_rolls_back(): void
     {
         $request = $this->pendingRequest();
