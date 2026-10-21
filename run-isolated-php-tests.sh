@@ -40,7 +40,7 @@ for variable in \
     require_value "$variable"
 done
 
-for command_name in colima docker rsync shasum awk perl uuidgen git; do
+for command_name in colima docker rsync shasum awk perl uuidgen git tar grep; do
     command -v "$command_name" >/dev/null 2>&1 || fail "No está disponible el comando requerido: $command_name."
 done
 
@@ -54,7 +54,8 @@ require_image_archive RENTACAR_POSTGRES_IMAGE_ARCHIVE RENTACAR_POSTGRES_IMAGE_SH
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 run_id="$(uuidgen | tr '[:upper:]' '[:lower:]' | tr -d '-')"
 [[ "$run_id" =~ ^[[:xdigit:]]{32}$ ]] || fail 'No se pudo generar un identificador temporal válido.'
-profile="rentacar-test-$run_id"
+test_database="rentacar_testing_$run_id"
+profile="rc-test-${run_id:0:16}"
 php_container="rentacar-php-$run_id"
 postgres_container="rentacar-pg-$run_id"
 copy_container="rentacar-copy-$run_id"
@@ -135,6 +136,9 @@ colima start "$profile" \
     --ssh-agent=false \
     --ssh-config=false \
     --port-forwarder none \
+    --hostname rc-test \
+    --template=false \
+    --binfmt=false \
     --activate=false \
     --save-config=false
 
@@ -181,7 +185,7 @@ docker_in_vm run --rm \
     --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
     --cap-drop ALL \
     --security-opt no-new-privileges \
-    --entrypoint php "$php_image_id" -m | grep -qx 'pdo_pgsql' || fail 'La imagen PHP no incluye pdo_pgsql.'
+    --entrypoint php "$php_image_id" -m | grep -x 'pdo_pgsql' >/dev/null || fail 'La imagen PHP no incluye pdo_pgsql.'
 postgres_version="$(
     docker_in_vm run --rm \
         --network none \
@@ -217,6 +221,7 @@ while IFS= read -r -d '' relative_path; do
     fi
 done < "$source_list"
 rsync -a --files-from="$source_manifest" \
+    --safe-links \
     --exclude='.git/' \
     --exclude='.env*' \
     --exclude='*.pem' \
@@ -238,6 +243,7 @@ rsync -a --files-from="$source_manifest" \
     --exclude='INFORME_PRUEBA_Q01_RF10_2026-10-20.md' \
     "$project_root/" "$scratch/app/"
 rsync -a \
+    --safe-links \
     --exclude='.git/' --exclude='.env*' \
     --exclude='*.pem' --exclude='*.key' --exclude='*.p12' --exclude='*.pfx' \
     --exclude='*.sql' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude='*.dump' --exclude='*.backup' \
@@ -287,7 +293,7 @@ done
 docker_in_vm exec "$postgres_container" psql -v ON_ERROR_STOP=1 -U postgres -d postgres \
     -c 'CREATE ROLE rentacar_testing LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;'
 docker_in_vm exec "$postgres_container" psql -v ON_ERROR_STOP=1 -U postgres -d postgres \
-    -c 'CREATE DATABASE rentacar_testing OWNER rentacar_testing;'
+    -c "CREATE DATABASE \"$test_database\" OWNER rentacar_testing;"
 role_is_superuser="$(docker_in_vm exec "$postgres_container" psql -At -U postgres -d postgres -c "SELECT rolsuper FROM pg_roles WHERE rolname = 'rentacar_testing'")"
 [[ "$role_is_superuser" == 'f' ]] || fail 'El rol de prueba no quedó como no-superusuario.'
 
@@ -308,7 +314,8 @@ docker_in_vm run --detach \
     --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
     --entrypoint /bin/sh \
     "$php_image_id" -c 'sleep 2147483647' >/dev/null
-docker_in_vm cp "$scratch/app/." "$copy_container:/app"
+COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --no-acls --no-xattrs -cf - -C "$scratch/app" . \
+    | docker_in_vm cp - "$copy_container:/app"
 docker_in_vm exec --user 0:0 "$copy_container" /bin/sh -c \
     'test ! -e /app/.phpunit.result.cache && \
         test ! -L /app/.phpunit.result.cache && \
@@ -353,8 +360,8 @@ php_fsize="$(docker_in_vm inspect --format '{{range .HostConfig.Ulimits}}{{if eq
 [[ "$pg_network" == 'none' && "$php_network" == "container:$pg_id" ]] || fail 'La topología de red no coincide con la configuración aislada.'
 [[ "$pg_binds" == 'null' || "$pg_binds" == '[]' ]] || fail 'PostgreSQL tiene bind mounts inesperados.'
 [[ "$php_binds" == 'null' || "$php_binds" == '[]' ]] || fail 'PHP tiene bind mounts inesperados.'
-[[ "$pg_ports" == 'null' || "$pg_ports" == '[]' ]] || fail 'PostgreSQL tiene puertos publicados inesperados.'
-[[ "$php_ports" == 'null' || "$php_ports" == '[]' ]] || fail 'PHP tiene puertos publicados inesperados.'
+[[ "$pg_ports" == 'null' || "$pg_ports" == '[]' || "$pg_ports" == '{}' ]] || fail 'PostgreSQL tiene puertos publicados inesperados.'
+[[ "$php_ports" == 'null' || "$php_ports" == '[]' || "$php_ports" == '{}' ]] || fail 'PHP tiene puertos publicados inesperados.'
 [[ "$pg_privileged" == 'false' && "$php_privileged" == 'false' ]] || fail 'Un contenedor tiene privilegios inesperados.'
 [[ "$pg_rootfs_readonly" == 'true' && "$php_rootfs_readonly" == 'true' ]] || fail 'La raíz de un contenedor no está montada como solo lectura.'
 [[ "$php_app_mount_rw" == 'false' ]] || fail 'El código PHP no está montado como solo lectura.'
@@ -377,9 +384,48 @@ docker_in_vm exec --user 0:0 "$php_container" /bin/sh -c \
         chmod -R a+rwX /app/storage /app/bootstrap/cache /app/.phpunit.cache && \
         chmod 1777 /tmp/home'
 
-for test_file in \
-    tests/Feature/Filament/EditVehicleTest.php \
-    tests/Feature/Auth/PasswordConfirmationTest.php; do
+printf 'Verificando loopback y base vacía desde el proceso PHP aislado.\n'
+docker_in_vm exec --user 65532:65532 --env "RENTACAR_TEST_DATABASE=$test_database" "$php_container" php -r '
+    $interfaces = array_values(array_diff(scandir("/sys/class/net"), [".", ".."]));
+    if ($interfaces !== ["lo"]) {
+        throw new RuntimeException("El contenedor PHP tiene interfaces de red inesperadas.");
+    }
+    $database = getenv("RENTACAR_TEST_DATABASE");
+    if (! is_string($database) || ! preg_match("/\\Arentacar_testing_[a-f0-9]{32}\\z/", $database)) {
+        throw new RuntimeException("El nombre de base temporal no tiene el formato esperado.");
+    }
+    $connection = new PDO("pgsql:host=127.0.0.1;port=5432;dbname=$database", "rentacar_testing", "", [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $identity = $connection->query("SELECT current_database() AS database, current_user AS role, host(inet_server_addr()) AS address, inet_server_port() AS port")->fetch(PDO::FETCH_ASSOC);
+    $tables = $connection->query("SELECT count(*) FROM pg_tables WHERE schemaname = " . $connection->quote("public"))->fetchColumn();
+    if ($identity["database"] !== $database || $identity["role"] !== "rentacar_testing" || $identity["address"] !== "127.0.0.1" || (int) $identity["port"] !== 5432 || (int) $tables !== 0) {
+        throw new RuntimeException("La base temporal no está vacía o su identidad es inesperada.");
+    }
+    echo json_encode($identity, JSON_THROW_ON_ERROR), PHP_EOL;
+'
+
+printf 'Verificando que una configuración fija de base de datos sea rechazada antes de conectarse.\n'
+if guard_output="$(
+    docker_in_vm exec --user 65532:65532 --workdir /app "$php_container" \
+        /usr/bin/env -i \
+        PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+        HOME=/tmp/home \
+        TMPDIR=/tmp \
+        DB_DATABASE=rentacar_testing \
+        php artisan test --compact tests/Feature/ActivityLogTest.php 2>&1
+)"; then
+    fail 'La configuración fija rentacar_testing no fue rechazada por el guard.'
+fi
+[[ "$guard_output" == *'Tests require the unique PostgreSQL database created by the isolated launcher.'* ]] || fail 'El guard rechazó la configuración fija por una causa distinta a la esperada.'
+printf 'Configuración fija rechazada antes de tocar la base.\n'
+
+test_targets=(tests/Feature/Filament/EditVehicleTest.php tests/Feature/Auth/PasswordConfirmationTest.php)
+if [[ "$#" -gt 0 ]]; then
+    test_targets=("$@")
+fi
+
+for test_file in "${test_targets[@]}"; do
+    [[ "$test_file" =~ ^tests(/[-[:alnum:]_]+)*(\.php)?$ ]] || fail "Ruta de prueba no permitida: $test_file"
+    [[ -e "$project_root/$test_file" && ! -L "$project_root/$test_file" ]] || fail "No existe una ruta de prueba regular: $test_file"
     printf 'Ejecutando %s.\n' "$test_file"
     run_status=0
     perl -e 'my $seconds = shift; alarm $seconds; exec @ARGV or die $!;' 300 \
@@ -391,6 +437,8 @@ for test_file in \
         PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
         HOME=/tmp/home \
         TMPDIR=/tmp \
+        DB_DATABASE="$test_database" \
+        RENTACAR_TEST_DATABASE="$test_database" \
         php artisan test --compact "$test_file" || run_status=$?
 
     if [[ "$run_status" -ne 0 ]]; then
