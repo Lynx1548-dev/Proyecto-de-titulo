@@ -7,6 +7,7 @@ use App\Filament\Resources\Customers\Pages\EditCustomer;
 use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Resources\Customers\RelationManagers\ObservationsRelationManager;
+use App\Models\ActivityLog;
 use App\Models\Brand;
 use App\Models\Customer;
 use App\Models\CustomerObservation;
@@ -77,6 +78,7 @@ class CustomersTest extends TestCase
 
     public function test_client_details_can_be_modified_with_unique_normalized_rut_validation(): void
     {
+        $this->freezeTime();
         $customer = $this->customer();
         $other = $this->customer('98.765.432-1', 'Juan');
         Livewire::test(EditCustomer::class, ['record' => $customer->id])->fillForm(['rut' => '987654321'])
@@ -86,10 +88,18 @@ class CustomersTest extends TestCase
         ])->call('save')->assertHasNoFormErrors()->assertRedirect(CustomerResource::getUrl('index'));
         $this->assertDatabaseHas('customers', ['id' => $customer->id, 'first_name' => 'Ana María', 'rut' => '123456789', 'email' => 'ana@example.com', 'address' => 'Limache']);
         $this->assertSame('98.765.432-1', $other->fresh()->rut);
+        $entry = ActivityLog::query()->where('subject_type', 'Customer')->where('subject_id', $customer->id)->where('action', 'updated')->sole();
+        $this->assertSame(auth()->id(), $entry->actor_id);
+        $this->assertSame(now()->timestamp, $entry->created_at->timestamp);
+        $this->assertContains('address', $entry->changed_fields);
+        foreach (['Ana María', 'ana@example.com', '999999999', 'Limache', '123456789'] as $privateValue) {
+            $this->assertStringNotContainsString($privateValue, $entry->toJson());
+        }
     }
 
     public function test_observations_are_saved_for_the_selected_client_and_current_user(): void
     {
+        $this->freezeTime();
         $customer = $this->customer();
         $other = $this->customer('987654321', 'Juan');
         $component = Livewire::test(ObservationsRelationManager::class, ['ownerRecord' => $customer, 'pageClass' => ViewCustomer::class]);
@@ -99,6 +109,12 @@ class CustomersTest extends TestCase
         $this->assertSame($customer->id, $observation->customer_id);
         $this->assertSame(auth()->id(), $observation->user_id);
         $this->assertNotNull($observation->created_at);
+        $this->assertDatabaseHas('activity_logs', [
+            'subject_type' => 'CustomerObservation', 'subject_id' => $observation->id, 'action' => 'created',
+            'actor_id' => auth()->id(), 'created_at' => now()->toDateTimeString(),
+        ]);
+        $entry = ActivityLog::query()->where('subject_type', 'CustomerObservation')->where('subject_id', $observation->id)->sole();
+        $this->assertStringNotContainsString('Devolvió el vehículo limpio y a tiempo.', $entry->toJson());
         $component->assertCanSeeTableRecords([$observation])->callTableAction('view', $observation)
             ->assertSee('Devolvió el vehículo limpio y a tiempo.');
         Livewire::test(ObservationsRelationManager::class, ['ownerRecord' => $other, 'pageClass' => ViewCustomer::class])
@@ -114,6 +130,7 @@ class CustomersTest extends TestCase
 
     public function test_deleting_client_removes_them_from_list_and_preserves_rental_and_observations(): void
     {
+        $this->freezeTime();
         $customer = $this->customer();
         $brand = Brand::create(['name' => 'Toyota']);
         $category = VehicleCategory::create(['name' => 'Sedán']);
@@ -131,6 +148,10 @@ class CustomersTest extends TestCase
         $observation = CustomerObservation::create(['customer_id' => $customer->id, 'user_id' => auth()->id(), 'title' => 'Buen cliente', 'description' => 'Sin incidentes.']);
         Livewire::test(ListCustomers::class)->callTableAction('delete', $customer)->assertHasNoActionErrors();
         $this->assertSoftDeleted($customer);
+        $this->assertDatabaseHas('activity_logs', [
+            'subject_type' => 'Customer', 'subject_id' => $customer->id, 'action' => 'deleted',
+            'actor_id' => auth()->id(), 'created_at' => now()->toDateTimeString(),
+        ]);
         Livewire::test(ListCustomers::class)->assertCanNotSeeTableRecords([$customer]);
         $this->assertSame($customer->id, $rental->fresh()->customer->id);
         $this->assertSame($customer->id, $observation->fresh()->customer->id);

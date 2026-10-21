@@ -6,6 +6,7 @@ use App\Filament\Resources\Employees\EmployeeResource;
 use App\Filament\Resources\Employees\Pages\CreateEmployee;
 use App\Filament\Resources\Employees\Pages\EditEmployee;
 use App\Filament\Resources\Employees\Pages\ListEmployees;
+use App\Models\ActivityLog;
 use App\Models\User;
 use App\Services\EmployeeManagement;
 use Filament\Auth\Pages\Login;
@@ -36,6 +37,7 @@ class EmployeesTest extends TestCase
 
     public function test_administrator_can_create_employee_without_profile_photo(): void
     {
+        $this->freezeTime();
         Livewire::test(CreateEmployee::class)->fillForm([
             'name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'ana@example.com',
             'password' => 'empleado123', 'password_confirmation' => 'empleado123',
@@ -45,10 +47,19 @@ class EmployeesTest extends TestCase
         $this->assertTrue($employee->is_active);
         $this->assertSame('Pérez', $employee->last_name);
         $this->assertTrue(Hash::check('empleado123', $employee->password));
+        $this->assertDatabaseHas('activity_logs', [
+            'subject_type' => 'User', 'subject_id' => $employee->id, 'action' => 'created',
+            'actor_id' => auth()->id(), 'created_at' => now()->toDateTimeString(),
+        ]);
+        $entry = ActivityLog::query()->where('subject_type', 'User')->where('subject_id', $employee->id)->sole();
+        foreach (['ana@example.com', 'empleado123', $employee->password] as $credential) {
+            $this->assertStringNotContainsString($credential, $entry->toJson());
+        }
     }
 
     public function test_edit_preserves_password_when_blank_and_can_replace_it(): void
     {
+        $this->freezeTime();
         $employee = User::factory()->create(['last_name' => 'Pérez']);
         $originalPassword = $employee->password;
         Livewire::test(EditEmployee::class, ['record' => $employee->id])
@@ -56,10 +67,21 @@ class EmployeesTest extends TestCase
             ->call('save')->assertHasNoFormErrors();
         $this->assertSame('Ana María', $employee->fresh()->name);
         $this->assertSame($originalPassword, $employee->fresh()->password);
+        $nameEntry = ActivityLog::query()->where('subject_type', 'User')->where('subject_id', $employee->id)->where('action', 'updated')->sole();
+        $this->assertSame(auth()->id(), $nameEntry->actor_id);
+        $this->assertSame(['name'], $nameEntry->changed_fields);
+        $this->assertSame(now()->timestamp, $nameEntry->created_at->timestamp);
         Livewire::test(EditEmployee::class, ['record' => $employee->id])
             ->fillForm(['password' => 'nueva12345', 'password_confirmation' => 'nueva12345'])
             ->call('save')->assertHasNoFormErrors();
         $this->assertTrue(Hash::check('nueva12345', $employee->fresh()->password));
+        $passwordEntry = ActivityLog::query()->where('subject_type', 'User')->where('subject_id', $employee->id)->where('action', 'updated')->latest('id')->firstOrFail();
+        $this->assertSame(auth()->id(), $passwordEntry->actor_id);
+        $this->assertSame(['password'], $passwordEntry->changed_fields);
+        $this->assertSame(now()->timestamp, $passwordEntry->created_at->timestamp);
+        foreach (['nueva12345', $employee->fresh()->password] as $credential) {
+            $this->assertStringNotContainsString($credential, $passwordEntry->toJson());
+        }
     }
 
     public function test_duplicate_email_and_password_confirmation_are_validated(): void
@@ -84,8 +106,15 @@ class EmployeesTest extends TestCase
 
     public function test_unlink_preserves_record_and_blocks_existing_session_and_login(): void
     {
+        $this->freezeTime();
         $employee = User::factory()->create(['last_name' => 'Pérez', 'password' => 'empleado123']);
         Livewire::test(ListEmployees::class)->callTableAction('unlink', $employee)->assertHasNoActionErrors();
+        $this->assertDatabaseHas('activity_logs', [
+            'subject_type' => 'User', 'subject_id' => $employee->id, 'action' => 'updated',
+            'actor_id' => auth()->id(), 'created_at' => now()->toDateTimeString(),
+        ]);
+        $entry = ActivityLog::query()->where('subject_type', 'User')->where('subject_id', $employee->id)->where('action', 'updated')->sole();
+        $this->assertSame(['is_active'], $entry->changed_fields);
         $this->assertDatabaseHas('users', ['id' => $employee->id, 'is_active' => false, 'role' => 'employee']);
         $this->assertFalse($employee->fresh()->canAccessPanel(Filament::getPanel('admin')));
         $this->actingAs($employee->fresh())->get('/admin')->assertForbidden();

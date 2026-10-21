@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Filament\Auth\Login;
 use App\Filament\Resources\ActivityLogs\ActivityLogResource;
 use App\Filament\Resources\ActivityLogs\Pages\ManageActivityLogs;
+use App\Filament\Resources\Customers\CustomerResource;
+use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Models\ActivityLog;
 use App\Models\Brand;
 use App\Models\Customer;
@@ -124,6 +126,46 @@ class ActivityLogTest extends TestCase
         $this->assertSame(now()->timestamp, $entry->created_at->timestamp);
         $this->assertStringNotContainsString($email, $entry->toJson());
         $this->assertStringNotContainsString($password, $entry->toJson());
+    }
+
+    public function test_inactive_staff_login_records_a_failed_attempt_without_an_authenticated_actor(): void
+    {
+        $user = User::factory()->create(['email' => 'inactivo@example.test', 'password' => 'clave-del-inactivo', 'is_active' => false]);
+        $entryCount = ActivityLog::query()->count();
+
+        Livewire::test(Login::class)
+            ->fillForm(['email' => $user->email, 'password' => 'clave-del-inactivo'])
+            ->call('authenticate')
+            ->assertHasFormErrors(['email']);
+
+        $this->assertGuest();
+        $this->assertDatabaseCount('activity_logs', $entryCount + 1);
+        $this->assertDatabaseMissing('activity_logs', ['action' => 'login.succeeded']);
+        $entry = ActivityLog::query()->where('action', 'login.failed')->sole();
+        $this->assertNull($entry->actor_id);
+        $this->assertSame('User', $entry->subject_type);
+        $this->assertSame($user->id, $entry->subject_id);
+        $this->assertSame([], $entry->changed_fields);
+        $this->assertSame(now()->timestamp, $entry->created_at->timestamp);
+        foreach ([$user->email, 'clave-del-inactivo', $user->password, $user->remember_token] as $credential) {
+            $this->assertStringNotContainsString($credential, $entry->toJson());
+        }
+    }
+
+    public function test_listing_searching_and_viewing_customers_do_not_add_activity(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $customer = $this->customer();
+        $entryCount = ActivityLog::query()->count();
+
+        $this->get(CustomerResource::getUrl('index'))->assertOk();
+        $this->assertDatabaseCount('activity_logs', $entryCount);
+
+        Livewire::test(ListCustomers::class)->searchTable('Ana')->assertCanSeeTableRecords([$customer]);
+        $this->assertDatabaseCount('activity_logs', $entryCount);
+
+        $this->get(CustomerResource::getUrl('view', ['record' => $customer->id]))->assertOk();
+        $this->assertDatabaseCount('activity_logs', $entryCount);
     }
 
     public function test_password_changes_record_field_names_without_passwords_or_tokens(): void

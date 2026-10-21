@@ -18,6 +18,7 @@ use App\Livewire\MaintenanceAlerts;
 use App\Mail\RentalCancelledMail;
 use App\Mail\RentalStartedMail;
 use App\Mail\ReservationRequestStatusMail;
+use App\Models\ActivityLog;
 use App\Models\Brand;
 use App\Models\Customer;
 use App\Models\Maintenance;
@@ -492,12 +493,24 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame($user->id, $rental->created_by_user_id);
         $this->assertSame('45000.00', $rental->agreed_daily_rate);
         $this->assertSame('approved', $request->fresh()->status);
+        $this->assertDatabaseHas('activity_logs', [
+            'subject_type' => 'ReservationRequest', 'subject_id' => $request->id, 'action' => 'updated',
+            'actor_id' => $user->id, 'created_at' => now()->toDateTimeString(),
+        ]);
+        $this->assertDatabaseHas('activity_logs', [
+            'subject_type' => 'Rental', 'subject_id' => $rental->id, 'action' => 'created',
+            'actor_id' => $user->id, 'created_at' => now()->toDateTimeString(),
+        ]);
         Mail::assertNotQueued(RentalStartedMail::class);
 
         Livewire::test(ListRentals::class)->callTableAction('start', $rental)->assertHasNoActionErrors();
 
         $this->assertSame('active', $rental->fresh()->status);
         $this->assertNotNull($rental->fresh()->delivered_at);
+        $entry = ActivityLog::query()->where('subject_type', 'Rental')->where('subject_id', $rental->id)->where('action', 'updated')->sole();
+        $this->assertSame($user->id, $entry->actor_id);
+        $this->assertSame(['delivered_at', 'status'], $entry->changed_fields);
+        $this->assertSame(now()->timestamp, $entry->created_at->timestamp);
         try {
             app(RentalWorkflow::class)->start($rental);
             $this->fail('A delivered rental cannot be started twice.');
@@ -564,6 +577,11 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame('No disponible', $request->fresh()->rejection_reason);
         $this->assertSame($user->id, $request->fresh()->resolved_by_user_id);
         $this->assertSame('manual', $request->fresh()->resolution_source);
+        $entry = ActivityLog::query()->where('subject_type', 'ReservationRequest')->where('subject_id', $request->id)->where('action', 'updated')->sole();
+        $this->assertSame($user->id, $entry->actor_id);
+        $this->assertSame(now()->timestamp, $entry->created_at->timestamp);
+        $this->assertContains('rejection_reason', $entry->changed_fields);
+        $this->assertStringNotContainsString('No disponible', $entry->toJson());
         $this->assertDatabaseCount('rentals', 0);
         Mail::assertQueued(ReservationRequestStatusMail::class, 1);
         Mail::assertQueued(ReservationRequestStatusMail::class, function (ReservationRequestStatusMail $mail): bool {
@@ -677,13 +695,19 @@ class VehicleCatalogTest extends TestCase
         $request->forceFill(['created_at' => now()->subHours(24)])->saveQuietly();
         Mail::fake();
 
+        $this->assertGuest();
         $this->artisan('reservation-requests:expire')->assertExitCode(0);
+        $entry = ActivityLog::query()->where('subject_type', 'ReservationRequest')->where('subject_id', $request->id)->where('action', 'updated')->sole();
+        $this->assertNull($entry->actor_id);
+        $this->assertSame(now()->timestamp, $entry->created_at->timestamp);
+        $this->assertContains('status', $entry->changed_fields);
         $this->assertSame('rejected', $request->fresh()->status);
         $this->assertNull($request->fresh()->resolved_by_user_id);
         $this->assertSame('automatic_timeout', $request->fresh()->resolution_source);
         $this->assertSame('No se ha aprobado su solicitud porque venció el plazo de respuesta.', $request->fresh()->rejection_reason);
         $this->assertNotNull($request->fresh()->resolved_at);
         $this->assertSame(0, app(ReservationRequestExpiration::class)->expireDue());
+        $this->assertSame(1, ActivityLog::query()->where('subject_type', 'ReservationRequest')->where('subject_id', $request->id)->where('action', 'updated')->count());
         try {
             app(RentalWorkflow::class)->approve($request, User::factory()->create()->id);
             $this->fail('A manually approved request cannot override an automatic rejection.');
@@ -786,6 +810,10 @@ class VehicleCatalogTest extends TestCase
         Livewire::test(ListRentals::class)->callTableAction('complete', $rental)->assertHasNoActionErrors();
         $this->assertSame('completed', $rental->fresh()->status);
         $this->assertNotNull($rental->fresh()->returned_at);
+        $entry = ActivityLog::query()->where('subject_type', 'Rental')->where('subject_id', $rental->id)->where('action', 'updated')->latest('id')->firstOrFail();
+        $this->assertSame($user->id, $entry->actor_id);
+        $this->assertSame(['returned_at', 'status'], $entry->changed_fields);
+        $this->assertSame(now()->timestamp, $entry->created_at->timestamp);
         Mail::assertNotQueued(RentalCancelledMail::class);
         Livewire::test(ListRentals::class)->assertCanNotSeeTableRecords([$rental]);
         Livewire::test(RentalHistory::class)->assertCanSeeTableRecords([$rental]);
@@ -1005,6 +1033,10 @@ class VehicleCatalogTest extends TestCase
         ])->assertHasNoActionErrors();
         $maintenance = Maintenance::firstOrFail();
         $this->assertSame('Próxima', $maintenance->displayStatus());
+        $this->assertDatabaseHas('activity_logs', [
+            'subject_type' => 'Maintenance', 'subject_id' => $maintenance->id, 'action' => 'created',
+            'actor_id' => auth()->id(), 'created_at' => now()->toDateTimeString(),
+        ]);
         $this->assertSame('Disponible', $vehicle->operationalStatus());
         Livewire::test(ListMaintenances::class)->assertCanSeeTableRecords([$maintenance])
             ->searchTable('toyota')->assertCanSeeTableRecords([$maintenance]);
@@ -1017,6 +1049,10 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame('En mantención', $vehicle->operationalStatus());
         Livewire::test(ListMaintenances::class)->callTableAction('complete', $maintenance)->assertHasNoActionErrors();
         $this->assertSame('Realizada', $maintenance->fresh()->displayStatus());
+        $entry = ActivityLog::query()->where('subject_type', 'Maintenance')->where('subject_id', $maintenance->id)->where('action', 'updated')->latest('id')->firstOrFail();
+        $this->assertSame(auth()->id(), $entry->actor_id);
+        $this->assertSame(['completed_at', 'status'], $entry->changed_fields);
+        $this->assertSame(now()->timestamp, $entry->created_at->timestamp);
         $this->assertSame('Disponible', $vehicle->operationalStatus());
         Livewire::test(ListMaintenances::class)->assertCanNotSeeTableRecords([$maintenance]);
         Livewire::test(MaintenanceHistory::class)->assertCanSeeTableRecords([$maintenance]);
@@ -1098,13 +1134,20 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame('scheduled', $maintenance->fresh()->status);
         $this->assertSame('Disponible', $vehicle->operationalStatus());
         $this->travel(3)->days();
+        auth()->logout();
+        $this->assertGuest();
         $this->artisan('maintenances:activate-due')->assertSuccessful();
+        $entry = ActivityLog::query()->where('subject_type', 'Maintenance')->where('subject_id', $maintenance->id)->where('action', 'updated')->sole();
+        $this->assertNull($entry->actor_id);
+        $this->assertSame(['started_at', 'status'], $entry->changed_fields);
+        $this->assertSame(now()->timestamp, $entry->created_at->timestamp);
         $this->assertSame('in_progress', $maintenance->fresh()->status);
         $this->assertSame('En mantención', $vehicle->operationalStatus());
         $startedAt = $maintenance->fresh()->started_at->toDateTimeString();
         $this->travel(1)->days();
         $this->assertSame(0, $service->activateDue());
         $this->assertSame($startedAt, $maintenance->fresh()->started_at->toDateTimeString());
+        $this->assertSame(1, ActivityLog::query()->where('subject_type', 'Maintenance')->where('subject_id', $maintenance->id)->where('action', 'updated')->count());
         $service->complete($vehicle, $maintenance);
         Livewire::test(MaintenanceAlerts::class)->assertDontSee('Revisión de frenos');
     }

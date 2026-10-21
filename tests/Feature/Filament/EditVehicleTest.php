@@ -7,6 +7,7 @@ use App\Filament\Resources\Vehicles\Pages\EditVehicle;
 use App\Filament\Resources\Vehicles\Pages\ListVehicles;
 use App\Filament\Resources\Vehicles\RelationManagers\VehicleMaintenancesRelationManager;
 use App\Filament\Resources\Vehicles\VehicleResource;
+use App\Models\ActivityLog;
 use App\Models\Brand;
 use App\Models\Customer;
 use App\Models\Maintenance;
@@ -90,6 +91,7 @@ class EditVehicleTest extends TestCase
 
     public function test_vehicle_created_in_filament_opens_and_saves_unchanged(): void
     {
+        $this->freezeTime();
         Storage::fake('public');
         $photo = UploadedFile::fake()->image('elantra.jpg');
 
@@ -100,6 +102,10 @@ class EditVehicleTest extends TestCase
             ->assertRedirect(VehicleResource::getUrl('index'));
 
         $vehicle = Vehicle::query()->where('license_plate', 'ZXCV12')->firstOrFail();
+        $this->assertDatabaseHas('activity_logs', [
+            'subject_type' => 'Vehicle', 'subject_id' => $vehicle->id, 'action' => 'created',
+            'actor_id' => auth()->id(), 'created_at' => now()->toDateTimeString(),
+        ]);
         $imagePath = $vehicle->image;
         $versionId = $vehicle->vehicle_version_id;
         $editUrl = VehicleResource::getUrl('edit', ['record' => $vehicle->id]);
@@ -284,6 +290,7 @@ class EditVehicleTest extends TestCase
 
     public function test_price_and_status_can_be_saved_without_replacing_the_version(): void
     {
+        $this->freezeTime();
         $vehicle = $this->createVehicle();
 
         Livewire::test(EditVehicle::class, ['record' => $vehicle->id])
@@ -296,6 +303,10 @@ class EditVehicleTest extends TestCase
         $this->assertFalse($vehicle->fresh()->is_active);
         $this->assertSame($vehicle->vehicle_version_id, $vehicle->fresh()->vehicle_version_id);
         $this->assertSame(1, VehicleVersion::count());
+        $entry = ActivityLog::query()->where('subject_type', 'Vehicle')->where('subject_id', $vehicle->id)->where('action', 'updated')->sole();
+        $this->assertSame(auth()->id(), $entry->actor_id);
+        $this->assertSame(now()->timestamp, $entry->created_at->timestamp);
+        $this->assertSame(['daily_rate', 'is_active'], $entry->changed_fields);
     }
 
     public function test_vehicle_can_be_disabled_with_existing_rentals_without_changing_them_or_accepting_requests(): void
