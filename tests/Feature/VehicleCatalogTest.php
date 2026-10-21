@@ -961,6 +961,22 @@ class VehicleCatalogTest extends TestCase
         Livewire::test(MaintenanceHistory::class)->assertCanSeeTableRecords([$maintenance]);
     }
 
+    public function test_maintenance_schedule_rejects_empty_required_fields_without_creating_records(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create());
+
+        $component = Livewire::test(ListMaintenances::class)
+            ->callAction('schedule', data: ['vehicle_id' => null, 'title' => '', 'description' => '', 'due_on' => null])
+            ->assertHasActionErrors(['vehicle_id' => 'required', 'title' => 'required', 'description' => 'required', 'due_on' => 'required']);
+
+        foreach (['vehículo', 'título', 'descripción', 'fecha programada'] as $attribute) {
+            $this->assertContains(__('validation.required', ['attribute' => $attribute]), $component->instance()->getErrorBag()->all());
+        }
+
+        $this->assertDatabaseCount('maintenances', 0);
+    }
+
     public function test_admin_maintenance_alerts_only_run_due_activation_once_per_page_load(): void
     {
         $vehicle = $this->vehicle();
