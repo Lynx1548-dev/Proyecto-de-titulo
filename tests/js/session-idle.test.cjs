@@ -14,7 +14,7 @@ const source = template.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/@js\((
     return JSON.stringify('test-activity-key');
 });
 
-function browser() {
+function browser({ fetchStatus = 204 } = {}) {
     let now = 1000000;
     const events = new Map();
     const storage = new Map();
@@ -28,14 +28,35 @@ function browser() {
         document: { hidden: false, addEventListener(name, callback) { events.set(name, callback); } },
         window: { location: { replace(url) { redirects.push(url); } } },
         localStorage: { getItem(key) { return storage.get(key); }, setItem(key, value) { storage.set(key, value); } },
-        fetch: async (url) => { requests.push(url); return { status: 204 }; },
-        setTimeout(callback) { timers.set(++sequence, callback); return sequence; },
+        fetch: async (url) => { requests.push(url); return { status: fetchStatus }; },
+        setTimeout(callback, delay) {
+            timers.set(++sequence, { callback, dueAt: now + delay });
+            return sequence;
+        },
         clearTimeout(id) { timers.delete(id); },
         setInterval(callback) { interval = callback; },
     });
     return {
         requests, redirects,
-        advance(milliseconds) { now += milliseconds; interval(); },
+        advance(milliseconds) {
+            const target = now + milliseconds;
+
+            while (true) {
+                const next = [...timers.entries()]
+                    .filter(([, timer]) => timer.dueAt <= target)
+                    .sort(([, first], [, second]) => first.dueAt - second.dueAt)[0];
+
+                if (!next) break;
+
+                const [id, timer] = next;
+                timers.delete(id);
+                now = timer.dueAt;
+                timer.callback();
+            }
+
+            now = target;
+            interval();
+        },
         interact() { events.get('keydown')({ isTrusted: true }); },
         activityInOtherTab() { storage.set('test-activity-key', String(now)); },
     };
@@ -53,6 +74,18 @@ test('idle panel makes no background heartbeat and logs out at five minutes', as
     assert.deepEqual(panel.redirects, ['/admin/login']);
 });
 
+test('a short burst of real interaction is reported after its delay', async () => {
+    const panel = browser();
+    panel.interact();
+    panel.advance(999);
+    await settle();
+    assert.deepEqual(panel.requests, []);
+    panel.advance(1);
+    await settle();
+    assert.deepEqual(panel.requests, ['/session/activity']);
+    assert.deepEqual(panel.redirects, []);
+});
+
 test('real interaction renews the deadline without background keep-alive', async () => {
     const panel = browser();
     panel.advance(240000);
@@ -63,6 +96,24 @@ test('real interaction renews the deadline without background keep-alive', async
     assert.deepEqual(panel.redirects, []);
     panel.advance(60000);
     await settle();
+    assert.deepEqual(panel.redirects, ['/admin/login']);
+});
+
+test('an expired session response with status 401 redirects to login', async () => {
+    const panel = browser({ fetchStatus: 401 });
+    panel.interact();
+    panel.advance(1000);
+    await settle();
+    assert.deepEqual(panel.requests, ['/session/activity']);
+    assert.deepEqual(panel.redirects, ['/admin/login']);
+});
+
+test('an expired session response with status 419 redirects to login', async () => {
+    const panel = browser({ fetchStatus: 419 });
+    panel.interact();
+    panel.advance(1000);
+    await settle();
+    assert.deepEqual(panel.requests, ['/session/activity']);
     assert.deepEqual(panel.redirects, ['/admin/login']);
 });
 
