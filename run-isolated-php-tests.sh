@@ -238,6 +238,18 @@ php_extensions="$(docker_in_vm run --rm \
 for php_extension in gd intl pcntl pdo_pgsql posix; do
     printf '%s\n' "$php_extensions" | grep -Fxq "$php_extension" || fail "La imagen PHP no incluye $php_extension."
 done
+if ! docker_in_vm run --rm \
+    --network none \
+    --read-only \
+    --memory 256m \
+    --cpus 1 \
+    --pids-limit 32 \
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
+    --cap-drop ALL \
+    --security-opt no-new-privileges \
+    --entrypoint php "$php_image_id" -r 'exit(function_exists("imagewebp") ? 0 : 1);'; then
+    fail 'La extensión gd no tiene soporte para WebP.'
+fi
 if [[ "$run_js_tests" == 'true' ]]; then
     node_version="$(docker_in_vm run --rm --network none --read-only --entrypoint node "$php_image_id" --version)"
     [[ "$node_version" == v22.* ]] || fail "La imagen de pruebas debe incluir Node.js 22; se encontró $node_version."

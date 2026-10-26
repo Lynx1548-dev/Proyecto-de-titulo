@@ -54,7 +54,7 @@ jobs:
             echo "RENTACAR_PHP_IMAGE_ARCHIVE=$RUNNER_TEMP/rentacar-php-tests.tar"
             echo "RENTACAR_PHP_IMAGE_SHA256=$(sha256sum "$RUNNER_TEMP/rentacar-php-tests.tar" | awk '{ print $1 }')"
             echo 'RENTACAR_PHP_IMAGE_REF=rentacar/php-tests:8.5'
-            echo 'RENTACAR_PHP_IMAGE_SOURCE=php:8.5-cli-bookworm with gd, intl, and pdo_pgsql'
+            echo 'RENTACAR_PHP_IMAGE_SOURCE=php:8.5-cli-bookworm with gd/WebP, intl, and pdo_pgsql'
             echo "RENTACAR_POSTGRES_IMAGE_ARCHIVE=$RUNNER_TEMP/rentacar-postgres.tar"
             echo "RENTACAR_POSTGRES_IMAGE_SHA256=$(sha256sum "$RUNNER_TEMP/rentacar-postgres.tar" | awk '{ print $1 }')"
             echo 'RENTACAR_POSTGRES_IMAGE_REF=postgres:17'
