@@ -235,7 +235,7 @@ php_extensions="$(docker_in_vm run --rm \
     --cap-drop ALL \
     --security-opt no-new-privileges \
     --entrypoint php "$php_image_id" -m)"
-for php_extension in gd pcntl pdo_pgsql posix; do
+for php_extension in gd intl pcntl pdo_pgsql posix; do
     printf '%s\n' "$php_extensions" | grep -Fxq "$php_extension" || fail "La imagen PHP no incluye $php_extension."
 done
 if [[ "$run_js_tests" == 'true' ]]; then
