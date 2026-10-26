@@ -322,6 +322,7 @@ rsync -a \
     "$project_root/vendor/" "$scratch/app/vendor/"
 if [[ "$run_js_tests" == 'true' ]]; then
     rsync -a --safe-links "$project_root/node_modules/" "$scratch/app/node_modules/"
+    mkdir -p "$scratch/app/node_modules/.vite-temp"
 fi
 
 : > "$scratch/app/.env"
@@ -405,24 +406,29 @@ docker_in_vm exec --user 0:0 "$copy_container" /bin/sh -c \
 docker_in_vm rm -f "$copy_container" >/dev/null
 
 printf 'Iniciando contenedor PHP aislado con raíz y código de solo lectura.\n'
-docker_in_vm run --detach \
-    --name "$php_container" \
-    --network "container:$postgres_container" \
-    --read-only \
-    --memory 2g \
-    --cpus 2 \
-    --pids-limit 128 \
-    --ulimit "fsize=$max_file_size_bytes:$max_file_size_bytes" \
-    --cap-drop ALL \
-    --security-opt no-new-privileges \
-    --mount "type=volume,source=$app_volume,target=/app,readonly" \
-    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777 \
-    --tmpfs /app/storage:rw,nosuid,nodev,noexec,size=128m,mode=1777 \
-    --tmpfs /app/bootstrap/cache:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
-    --tmpfs /app/.phpunit.cache:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
-    --tmpfs /app/public/build:rw,nosuid,nodev,noexec,size=128m,mode=1777 \
-    --entrypoint /bin/sh \
-    "$php_image_id" -c 'sleep 2147483647' >/dev/null
+php_container_args=(
+    run --detach
+    --name "$php_container"
+    --network "container:$postgres_container"
+    --read-only
+    --memory 2g
+    --cpus 2
+    --pids-limit 128
+    --ulimit "fsize=$max_file_size_bytes:$max_file_size_bytes"
+    --cap-drop ALL
+    --security-opt no-new-privileges
+    --mount "type=volume,source=$app_volume,target=/app,readonly"
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777
+    --tmpfs /app/storage:rw,nosuid,nodev,noexec,size=128m,mode=1777
+    --tmpfs /app/bootstrap/cache:rw,nosuid,nodev,noexec,size=32m,mode=1777
+    --tmpfs /app/.phpunit.cache:rw,nosuid,nodev,noexec,size=32m,mode=1777
+    --tmpfs /app/public/build:rw,nosuid,nodev,noexec,size=128m,mode=1777
+)
+if [[ "$run_js_tests" == 'true' ]]; then
+    php_container_args+=(--tmpfs /app/node_modules/.vite-temp:rw,nosuid,nodev,noexec,size=16m,mode=1777)
+fi
+php_container_args+=(--entrypoint /bin/sh "$php_image_id" -c 'sleep 2147483647')
+docker_in_vm "${php_container_args[@]}" >/dev/null
 
 pg_id="$(docker_in_vm inspect --format '{{.Id}}' "$postgres_container")"
 pg_network="$(docker_in_vm inspect --format '{{.HostConfig.NetworkMode}}' "$postgres_container")"
