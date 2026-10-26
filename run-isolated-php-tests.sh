@@ -235,9 +235,21 @@ php_extensions="$(docker_in_vm run --rm \
     --cap-drop ALL \
     --security-opt no-new-privileges \
     --entrypoint php "$php_image_id" -m)"
-for php_extension in gd pcntl pdo_pgsql posix; do
+for php_extension in gd intl pcntl pdo_pgsql posix; do
     printf '%s\n' "$php_extensions" | grep -Fxq "$php_extension" || fail "La imagen PHP no incluye $php_extension."
 done
+if ! docker_in_vm run --rm \
+    --network none \
+    --read-only \
+    --memory 256m \
+    --cpus 1 \
+    --pids-limit 32 \
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
+    --cap-drop ALL \
+    --security-opt no-new-privileges \
+    --entrypoint php "$php_image_id" -r 'exit(function_exists("imagewebp") ? 0 : 1);'; then
+    fail 'La extensión gd no tiene soporte para WebP.'
+fi
 if [[ "$run_js_tests" == 'true' ]]; then
     node_version="$(docker_in_vm run --rm --network none --read-only --entrypoint node "$php_image_id" --version)"
     [[ "$node_version" == v22.* ]] || fail "La imagen de pruebas debe incluir Node.js 22; se encontró $node_version."
@@ -310,6 +322,7 @@ rsync -a \
     "$project_root/vendor/" "$scratch/app/vendor/"
 if [[ "$run_js_tests" == 'true' ]]; then
     rsync -a --safe-links "$project_root/node_modules/" "$scratch/app/node_modules/"
+    mkdir -p "$scratch/app/node_modules/.vite-temp"
 fi
 
 : > "$scratch/app/.env"
@@ -377,7 +390,12 @@ docker_in_vm run --detach \
     --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
     --entrypoint /bin/sh \
     "$php_image_id" -c 'sleep 2147483647' >/dev/null
-COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --no-acls --no-xattrs -cf - -C "$scratch/app" . \
+if tar --version 2>&1 | grep -q 'GNU tar'; then
+    tar_owner_flags=(--owner=0 --group=0 --numeric-owner)
+else
+    tar_owner_flags=(--uid 0 --gid 0)
+fi
+COPYFILE_DISABLE=1 tar "${tar_owner_flags[@]}" --no-acls --no-xattrs -cf - -C "$scratch/app" . \
     | docker_in_vm cp - "$copy_container:/app"
 docker_in_vm exec --user 0:0 "$copy_container" /bin/sh -c \
     'test ! -e /app/.phpunit.result.cache && \
@@ -388,24 +406,29 @@ docker_in_vm exec --user 0:0 "$copy_container" /bin/sh -c \
 docker_in_vm rm -f "$copy_container" >/dev/null
 
 printf 'Iniciando contenedor PHP aislado con raíz y código de solo lectura.\n'
-docker_in_vm run --detach \
-    --name "$php_container" \
-    --network "container:$postgres_container" \
-    --read-only \
-    --memory 2g \
-    --cpus 2 \
-    --pids-limit 128 \
-    --ulimit "fsize=$max_file_size_bytes:$max_file_size_bytes" \
-    --cap-drop ALL \
-    --security-opt no-new-privileges \
-    --mount "type=volume,source=$app_volume,target=/app,readonly" \
-    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777 \
-    --tmpfs /app/storage:rw,nosuid,nodev,noexec,size=128m,mode=1777 \
-    --tmpfs /app/bootstrap/cache:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
-    --tmpfs /app/.phpunit.cache:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
-    --tmpfs /app/public/build:rw,nosuid,nodev,noexec,size=128m,mode=1777 \
-    --entrypoint /bin/sh \
-    "$php_image_id" -c 'sleep 2147483647' >/dev/null
+php_container_args=(
+    run --detach
+    --name "$php_container"
+    --network "container:$postgres_container"
+    --read-only
+    --memory 2g
+    --cpus 2
+    --pids-limit 128
+    --ulimit "fsize=$max_file_size_bytes:$max_file_size_bytes"
+    --cap-drop ALL
+    --security-opt no-new-privileges
+    --mount "type=volume,source=$app_volume,target=/app,readonly"
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777
+    --tmpfs /app/storage:rw,nosuid,nodev,noexec,size=128m,mode=1777
+    --tmpfs /app/bootstrap/cache:rw,nosuid,nodev,noexec,size=32m,mode=1777
+    --tmpfs /app/.phpunit.cache:rw,nosuid,nodev,noexec,size=32m,mode=1777
+    --tmpfs /app/public/build:rw,nosuid,nodev,noexec,size=128m,mode=1777
+)
+if [[ "$run_js_tests" == 'true' ]]; then
+    php_container_args+=(--tmpfs /app/node_modules/.vite-temp:rw,nosuid,nodev,noexec,size=16m,mode=1777)
+fi
+php_container_args+=(--entrypoint /bin/sh "$php_image_id" -c 'sleep 2147483647')
+docker_in_vm "${php_container_args[@]}" >/dev/null
 
 pg_id="$(docker_in_vm inspect --format '{{.Id}}' "$postgres_container")"
 pg_network="$(docker_in_vm inspect --format '{{.HostConfig.NetworkMode}}' "$postgres_container")"

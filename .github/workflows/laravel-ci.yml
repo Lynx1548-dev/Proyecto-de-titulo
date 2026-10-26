@@ -28,7 +28,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
-          extensions: pdo_pgsql, gd
+          extensions: gd, intl, pdo_pgsql
           coverage: none
           tools: composer:v2
 
@@ -54,7 +54,7 @@ jobs:
             echo "RENTACAR_PHP_IMAGE_ARCHIVE=$RUNNER_TEMP/rentacar-php-tests.tar"
             echo "RENTACAR_PHP_IMAGE_SHA256=$(sha256sum "$RUNNER_TEMP/rentacar-php-tests.tar" | awk '{ print $1 }')"
             echo 'RENTACAR_PHP_IMAGE_REF=rentacar/php-tests:8.5'
-            echo 'RENTACAR_PHP_IMAGE_SOURCE=php:8.5-cli-bookworm with gd and pdo_pgsql'
+            echo 'RENTACAR_PHP_IMAGE_SOURCE=php:8.5-cli-bookworm with gd/WebP, intl, and pdo_pgsql'
             echo "RENTACAR_POSTGRES_IMAGE_ARCHIVE=$RUNNER_TEMP/rentacar-postgres.tar"
             echo "RENTACAR_POSTGRES_IMAGE_SHA256=$(sha256sum "$RUNNER_TEMP/rentacar-postgres.tar" | awk '{ print $1 }')"
             echo 'RENTACAR_POSTGRES_IMAGE_REF=postgres:17'
