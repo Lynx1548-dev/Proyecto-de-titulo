@@ -24,4 +24,6 @@ createInertiaApp({
     progress: {
         color: '#4B5563',
     },
+}).catch((error) => {
+    console.error('Failed to initialize the Inertia application.', error);
 });

@@ -4,7 +4,16 @@ const rutCharacters = (value) => {
   return characters.replace(/K/g, '') + (characters.includes('K') ? 'K' : '');
 };
 
-const groupDigits = (digits) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const groupDigits = (digits) => {
+  const firstGroupLength = digits.length % 3 || 3;
+  const groups = [digits.slice(0, firstGroupLength)];
+
+  for (let index = firstGroupLength; index < digits.length; index += 3) {
+    groups.push(digits.slice(index, index + 3));
+  }
+
+  return groups.join('.');
+};
 
 const positionAfterCharacters = (value, count) => {
   if (count === 0) {
