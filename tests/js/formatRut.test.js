@@ -9,6 +9,13 @@ test('formats a pasted RUT and keeps the cursor beside its edited digit', () => 
   });
 });
 
+test('groups a multi-group RUT body from the right', () => {
+  assert.deepEqual(formatRutInput('123456789012', 12), {
+    value: '12.345.678.901-2',
+    cursor: 16,
+  });
+});
+
 test('preserves the K verifier when formatting a pasted RUT', () => {
   assert.deepEqual(formatRutInput('1.234.567-k', 11), {
     value: '1.234.567-K',
