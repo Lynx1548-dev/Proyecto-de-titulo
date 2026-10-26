@@ -64,7 +64,7 @@ class ReservationRequestResource extends Resource
             TextColumn::make('resolution_source')->label('Origen de resolución')->formatStateUsing(fn (?string $state) => match ($state) {
                 'manual' => 'Manual', 'automatic_timeout' => 'Automática (plazo)', default => '—'
             }),
-            TextColumn::make('created_at')->label('Recibida')->dateTime('d/m/Y H:i')->sortable(),
+            TextColumn::make('created_at')->label('Recibida')->dateTime('d/m/Y H:i')->timezone('America/Santiago')->sortable(),
         ])->filters([SelectFilter::make('status')->label('Estado')->options(self::STATUSES)])
             ->recordActions([ViewAction::make()->label('Ver solicitud'), ...self::workflowActions()])->defaultSort('id', 'desc');
     }
@@ -116,7 +116,7 @@ class ReservationRequestResource extends Resource
                 TextEntry::make('resolution_source')->label('Origen de resolución')->formatStateUsing(fn (?string $state) => match ($state) {
                     'manual' => 'Manual', 'automatic_timeout' => 'Automática (plazo)', default => 'Pendiente'
                 }),
-                TextEntry::make('created_at')->label('Fecha de solicitud')->dateTime('d/m/Y H:i'),
+                TextEntry::make('created_at')->label('Fecha de solicitud')->dateTime('d/m/Y H:i')->timezone('America/Santiago'),
                 TextEntry::make('rejection_reason')->label('Motivo de rechazo')->placeholder('Sin rechazo'),
             ]),
         ]);
