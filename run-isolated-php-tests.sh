@@ -28,7 +28,11 @@ require_image_archive() {
     [[ -f "$archive" && ! -L "$archive" ]] || fail "$archive_var debe apuntar a un archivo regular local, no a un symlink."
     [[ "$expected_digest" =~ ^[[:xdigit:]]{64}$ ]] || fail "$digest_var debe ser un SHA-256 hexadecimal de 64 caracteres."
 
-    actual_digest="$(shasum -a 256 "$archive" | awk '{ print $1 }')"
+    if [[ "$checksum_tool" == 'shasum' ]]; then
+        actual_digest="$(shasum -a 256 "$archive" | awk '{ print $1 }')"
+    else
+        actual_digest="$(sha256sum "$archive" | awk '{ print $1 }')"
+    fi
     actual_digest="$(printf '%s' "$actual_digest" | tr '[:upper:]' '[:lower:]')"
     expected_digest="$(printf '%s' "$expected_digest" | tr '[:upper:]' '[:lower:]')"
     [[ "$actual_digest" == "$expected_digest" ]] || fail "El SHA-256 de $archive_var no coincide; no se cargó ninguna imagen."
@@ -40,9 +44,31 @@ for variable in \
     require_value "$variable"
 done
 
-for command_name in colima docker rsync shasum awk perl uuidgen git tar grep; do
+runner_platform="$(uname -s)"
+if [[ "$runner_platform" == 'Darwin' ]]; then
+    runtime='colima'
+    required_commands=(colima docker rsync shasum awk perl git tar grep)
+elif [[ "$runner_platform" == 'Linux' && "${GITHUB_ACTIONS:-}" == 'true' && "${RUNNER_OS:-}" == 'Linux' ]]; then
+    runtime='docker'
+    required_commands=(docker rsync awk perl git tar grep)
+else
+    fail 'Solo se permiten macOS con Colima o un runner Linux de GitHub Actions.'
+fi
+
+run_js_tests="${RENTACAR_RUN_JS_TESTS:-false}"
+[[ "$run_js_tests" == 'true' || "$run_js_tests" == 'false' ]] || fail 'RENTACAR_RUN_JS_TESTS debe ser true o false.'
+
+for command_name in "${required_commands[@]}"; do
     command -v "$command_name" >/dev/null 2>&1 || fail "No está disponible el comando requerido: $command_name."
 done
+
+if command -v shasum >/dev/null 2>&1; then
+    checksum_tool='shasum'
+elif command -v sha256sum >/dev/null 2>&1; then
+    checksum_tool='sha256sum'
+else
+    fail 'No está disponible shasum ni sha256sum.'
+fi
 
 for image_ref in "$RENTACAR_PHP_IMAGE_REF" "$RENTACAR_POSTGRES_IMAGE_REF"; do
     [[ "$image_ref" =~ ^[[:alnum:]_.:/@-]+$ ]] || fail "Referencia de imagen inválida: $image_ref"
@@ -52,7 +78,13 @@ require_image_archive RENTACAR_PHP_IMAGE_ARCHIVE RENTACAR_PHP_IMAGE_SHA256
 require_image_archive RENTACAR_POSTGRES_IMAGE_ARCHIVE RENTACAR_POSTGRES_IMAGE_SHA256
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-run_id="$(uuidgen | tr '[:upper:]' '[:lower:]' | tr -d '-')"
+if command -v uuidgen >/dev/null 2>&1; then
+    run_id="$(uuidgen | tr '[:upper:]' '[:lower:]' | tr -d '-')"
+elif command -v php >/dev/null 2>&1; then
+    run_id="$(php -r 'echo bin2hex(random_bytes(16));')"
+else
+    fail 'Se requiere uuidgen o PHP para crear el identificador temporal.'
+fi
 [[ "$run_id" =~ ^[[:xdigit:]]{32}$ ]] || fail 'No se pudo generar un identificador temporal válido.'
 test_database="rentacar_testing_$run_id"
 profile="rc-test-${run_id:0:16}"
@@ -64,10 +96,25 @@ app_volume_created=0
 profile_created=0
 scratch=''
 docker_socket="$HOME/.colima/$profile/docker.sock"
+docker_ready=0
+docker_command=(docker)
+if [[ "$runtime" == 'colima' ]]; then
+    docker_command+=(--host "unix://$docker_socket")
+fi
 
-profiles="$(colima list 2>/dev/null || true)"
-if printf '%s\n' "$profiles" | awk -v wanted="$profile" 'NR > 1 && $1 == wanted { found = 1 } END { exit !found }'; then
-    fail "El perfil temporal ya existe; no se tocará: $profile"
+docker_in_vm() {
+    if [[ "$runtime" == 'colima' ]]; then
+        docker --host "unix://$docker_socket" "$@"
+    else
+        docker "$@"
+    fi
+}
+
+if [[ "$runtime" == 'colima' ]]; then
+    profiles="$(colima list 2>/dev/null || true)"
+    if printf '%s\n' "$profiles" | awk -v wanted="$profile" 'NR > 1 && $1 == wanted { found = 1 } END { exit !found }'; then
+        fail "El perfil temporal ya existe; no se tocará: $profile"
+    fi
 fi
 
 tmp_root="$(cd -- "${TMPDIR:-/tmp}" && pwd -P)"
@@ -84,10 +131,10 @@ cleanup() {
     trap - EXIT INT TERM
     set +e
 
-    if [[ -S "$docker_socket" ]]; then
-        docker --host "unix://$docker_socket" rm -f "$php_container" "$postgres_container" "$copy_container" >/dev/null 2>&1 || true
+    if [[ "$docker_ready" -eq 1 ]]; then
+        docker_in_vm rm -f "$php_container" "$postgres_container" "$copy_container" >/dev/null 2>&1 || true
         if [[ "$app_volume_created" -eq 1 ]]; then
-            docker --host "unix://$docker_socket" volume rm "$app_volume" >/dev/null 2>&1 || true
+            docker_in_vm volume rm "$app_volume" >/dev/null 2>&1 || true
         fi
     fi
 
@@ -123,31 +170,33 @@ case "$host_arch" in
     *) fail "Arquitectura anfitriona no compatible: $host_arch" ;;
 esac
 
-printf 'Preparando perfil temporal %s; no se conectará a bases del host.\n' "$profile"
-profile_created=1
-colima start "$profile" \
-    --arch "$colima_arch" \
-    --runtime docker \
-    --cpu 2 \
-    --memory 4 \
-    --disk "$max_vm_disk_gib" \
-    --root-disk "$max_vm_disk_gib" \
-    --mount none \
-    --ssh-agent=false \
-    --ssh-config=false \
-    --port-forwarder none \
-    --hostname rc-test \
-    --template=false \
-    --binfmt=false \
-    --activate=false \
-    --save-config=false
+if [[ "$runtime" == 'colima' ]]; then
+    printf 'Preparando perfil temporal %s; no se conectará a bases del host.\n' "$profile"
+    profile_created=1
+    colima start "$profile" \
+        --arch "$colima_arch" \
+        --runtime docker \
+        --cpu 2 \
+        --memory 4 \
+        --disk "$max_vm_disk_gib" \
+        --root-disk "$max_vm_disk_gib" \
+        --mount none \
+        --ssh-agent=false \
+        --ssh-config=false \
+        --port-forwarder none \
+        --hostname rc-test \
+        --template=false \
+        --binfmt=false \
+        --activate=false \
+        --save-config=false
 
-[[ -S "$docker_socket" ]] || fail 'Colima no creó el socket Docker del perfil temporal esperado.'
-docker_in_vm() {
-    docker --host "unix://$docker_socket" "$@"
-}
+    [[ -S "$docker_socket" ]] || fail 'Colima no creó el socket Docker del perfil temporal esperado.'
+else
+    printf 'Usando el daemon Docker efímero del runner Linux de GitHub Actions.\n'
+fi
 
-docker_in_vm info >/dev/null || fail 'No se pudo conectar al daemon del perfil temporal.'
+docker_in_vm info >/dev/null || fail 'No se pudo conectar al daemon Docker aislado.'
+docker_ready=1
 printf 'Cargando imágenes offline con archivo SHA-256 verificado.\n'
 docker_in_vm image load --input "$RENTACAR_PHP_IMAGE_ARCHIVE"
 docker_in_vm image load --input "$RENTACAR_POSTGRES_IMAGE_ARCHIVE"
@@ -175,7 +224,7 @@ php_version="$(
         -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;'
 )"
 [[ "$php_version" == '8.5' ]] || fail "La imagen PHP debe ser 8.5; se encontró $php_version."
-docker_in_vm run --rm \
+php_extensions="$(docker_in_vm run --rm \
     --network none \
     --read-only \
     --memory 256m \
@@ -185,7 +234,15 @@ docker_in_vm run --rm \
     --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
     --cap-drop ALL \
     --security-opt no-new-privileges \
-    --entrypoint php "$php_image_id" -m | grep -x 'pdo_pgsql' >/dev/null || fail 'La imagen PHP no incluye pdo_pgsql.'
+    --entrypoint php "$php_image_id" -m)"
+for php_extension in gd pcntl pdo_pgsql posix; do
+    printf '%s\n' "$php_extensions" | grep -Fxq "$php_extension" || fail "La imagen PHP no incluye $php_extension."
+done
+if [[ "$run_js_tests" == 'true' ]]; then
+    node_version="$(docker_in_vm run --rm --network none --read-only --entrypoint node "$php_image_id" --version)"
+    [[ "$node_version" == v22.* ]] || fail "La imagen de pruebas debe incluir Node.js 22; se encontró $node_version."
+    docker_in_vm run --rm --network none --read-only --entrypoint npm "$php_image_id" --version >/dev/null
+fi
 postgres_version="$(
     docker_in_vm run --rm \
         --network none \
@@ -207,7 +264,10 @@ printf 'PHP: %s (%s; %s)\nPostgreSQL: %s (%s; %s)\n' \
 
 printf 'Copiando código a un scratch temporal sin `.env`, credenciales ni datos de storage.\n'
 [[ -d "$project_root/vendor" && ! -L "$project_root/vendor" ]] || fail 'Se requiere vendor/ local para no instalar dependencias durante la prueba.'
-mkdir -p "$scratch/app"
+if [[ "$run_js_tests" == 'true' ]]; then
+    [[ -d "$project_root/node_modules" && ! -L "$project_root/node_modules" ]] || fail 'Se requiere node_modules/ para las pruebas JS aisladas.'
+fi
+mkdir -p "$scratch/app/public/build"
 source_list="$scratch/source-files.nul"
 source_manifest="$scratch/copy-files.nul"
 git -C "$project_root" ls-files -co --exclude-standard -z > "$source_list" || fail 'No se pudo enumerar el código local.'
@@ -248,6 +308,9 @@ rsync -a \
     --exclude='*.pem' --exclude='*.key' --exclude='*.p12' --exclude='*.pfx' \
     --exclude='*.sql' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude='*.dump' --exclude='*.backup' \
     "$project_root/vendor/" "$scratch/app/vendor/"
+if [[ "$run_js_tests" == 'true' ]]; then
+    rsync -a --safe-links "$project_root/node_modules/" "$scratch/app/node_modules/"
+fi
 
 : > "$scratch/app/.env"
 chmod 644 "$scratch/app/.env"
@@ -340,6 +403,7 @@ docker_in_vm run --detach \
     --tmpfs /app/storage:rw,nosuid,nodev,noexec,size=128m,mode=1777 \
     --tmpfs /app/bootstrap/cache:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
     --tmpfs /app/.phpunit.cache:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
+    --tmpfs /app/public/build:rw,nosuid,nodev,noexec,size=128m,mode=1777 \
     --entrypoint /bin/sh \
     "$php_image_id" -c 'sleep 2147483647' >/dev/null
 
@@ -429,7 +493,7 @@ for test_file in "${test_targets[@]}"; do
     printf 'Ejecutando %s.\n' "$test_file"
     run_status=0
     perl -e 'my $seconds = shift; alarm $seconds; exec @ARGV or die $!;' 300 \
-        docker --host "unix://$docker_socket" exec \
+        "${docker_command[@]}" exec \
         --user 65532:65532 \
         --workdir /app \
         "$php_container" \
@@ -446,4 +510,27 @@ for test_file in "${test_targets[@]}"; do
     fi
 done
 
-printf 'Pruebas terminadas; la limpieza del perfil, contenedores y scratch se ejecutará ahora.\n'
+if [[ "$run_js_tests" == 'true' ]]; then
+    for npm_command in test build; do
+        printf 'Ejecutando npm %s dentro del contenedor aislado.\n' "$npm_command"
+        run_status=0
+        if [[ "$npm_command" == 'test' ]]; then
+            perl -e 'my $seconds = shift; alarm $seconds; exec @ARGV or die $!;' 300 \
+                "${docker_command[@]}" exec --user 65532:65532 --workdir /app "$php_container" \
+                /usr/bin/env -i \
+                PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+                HOME=/tmp/home TMPDIR=/tmp CI=true npm test || run_status=$?
+        else
+            perl -e 'my $seconds = shift; alarm $seconds; exec @ARGV or die $!;' 300 \
+                "${docker_command[@]}" exec --user 65532:65532 --workdir /app "$php_container" \
+                /usr/bin/env -i \
+                PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+                HOME=/tmp/home TMPDIR=/tmp CI=true npm run build || run_status=$?
+        fi
+        if [[ "$run_status" -ne 0 ]]; then
+            fail "npm $npm_command terminó con código $run_status. Se limpiarán los recursos temporales."
+        fi
+    done
+fi
+
+printf 'Pruebas terminadas; la limpieza del entorno aislado y scratch se ejecutará ahora.\n'

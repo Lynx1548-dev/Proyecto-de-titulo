@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [dev]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -13,35 +16,24 @@ concurrency:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: rentacar_testing
-          POSTGRES_USER: rentacar_testing
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U rentacar_testing -d rentacar_testing"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
-          extensions: pdo_pgsql
+          extensions: pdo_pgsql, gd
           coverage: none
           tools: composer:v2
 
-      - name: Install PHP dependencies
-        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Install PHP dependencies without running project scripts
+        run: composer install --no-interaction --prefer-dist --no-progress --no-scripts --no-plugins
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -49,14 +41,27 @@ jobs:
           node-version: '22'
           cache: npm
 
-      - name: Install JavaScript dependencies
-        run: npm ci
+      - name: Install JavaScript dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
 
-      - name: Run PHPUnit
-        run: vendor/bin/phpunit --no-coverage
+      - name: Prepare isolated test images
+        run: |
+          docker build --pull --file .github/ci/php-tests.Dockerfile --tag rentacar/php-tests:8.5 .github/ci
+          docker pull postgres:17
+          docker save --output "$RUNNER_TEMP/rentacar-php-tests.tar" rentacar/php-tests:8.5
+          docker save --output "$RUNNER_TEMP/rentacar-postgres.tar" postgres:17
+          {
+            echo "RENTACAR_PHP_IMAGE_ARCHIVE=$RUNNER_TEMP/rentacar-php-tests.tar"
+            echo "RENTACAR_PHP_IMAGE_SHA256=$(sha256sum "$RUNNER_TEMP/rentacar-php-tests.tar" | awk '{ print $1 }')"
+            echo 'RENTACAR_PHP_IMAGE_REF=rentacar/php-tests:8.5'
+            echo 'RENTACAR_PHP_IMAGE_SOURCE=php:8.5-cli-bookworm with gd and pdo_pgsql'
+            echo "RENTACAR_POSTGRES_IMAGE_ARCHIVE=$RUNNER_TEMP/rentacar-postgres.tar"
+            echo "RENTACAR_POSTGRES_IMAGE_SHA256=$(sha256sum "$RUNNER_TEMP/rentacar-postgres.tar" | awk '{ print $1 }')"
+            echo 'RENTACAR_POSTGRES_IMAGE_REF=postgres:17'
+            echo 'RENTACAR_POSTGRES_IMAGE_SOURCE=postgres:17'
+          } >> "$GITHUB_ENV"
 
-      - name: Run JavaScript tests
-        run: npm test
-
-      - name: Build frontend
-        run: npm run build
+      - name: Run isolated tests and frontend build
+        env:
+          RENTACAR_RUN_JS_TESTS: 'true'
+        run: bash ./run-isolated-php-tests.sh tests
