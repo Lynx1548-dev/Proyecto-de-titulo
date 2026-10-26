@@ -377,7 +377,7 @@ docker_in_vm run --detach \
     --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777 \
     --entrypoint /bin/sh \
     "$php_image_id" -c 'sleep 2147483647' >/dev/null
-COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --no-acls --no-xattrs -cf - -C "$scratch/app" . \
+COPYFILE_DISABLE=1 tar -cf - -C "$scratch/app" . \
     | docker_in_vm cp - "$copy_container:/app"
 docker_in_vm exec --user 0:0 "$copy_container" /bin/sh -c \
     'test ! -e /app/.phpunit.result.cache && \
