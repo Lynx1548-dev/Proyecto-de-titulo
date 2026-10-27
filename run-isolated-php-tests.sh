@@ -47,17 +47,16 @@ done
 runner_platform="$(uname -s)"
 if [[ "$runner_platform" == 'Darwin' ]]; then
     runtime='colima'
-    required_commands=(colima docker rsync shasum awk perl git tar grep wc)
+    required_commands=(colima docker rsync shasum awk perl git tar grep)
 elif [[ "$runner_platform" == 'Linux' && "${GITHUB_ACTIONS:-}" == 'true' && "${RUNNER_OS:-}" == 'Linux' ]]; then
     runtime='docker'
-    required_commands=(docker rsync awk perl git tar grep wc)
+    required_commands=(docker rsync awk perl git tar grep)
 else
     fail 'Solo se permiten macOS con Colima o un runner Linux de GitHub Actions.'
 fi
 
 run_js_tests="${RENTACAR_RUN_JS_TESTS:-false}"
 [[ "$run_js_tests" == 'true' || "$run_js_tests" == 'false' ]] || fail 'RENTACAR_RUN_JS_TESTS debe ser true o false.'
-sonar_test_report_dir="${RENTACAR_SONAR_TEST_REPORTS_DIR:-}"
 
 for command_name in "${required_commands[@]}"; do
     command -v "$command_name" >/dev/null 2>&1 || fail "No está disponible el comando requerido: $command_name."
@@ -79,12 +78,6 @@ require_image_archive RENTACAR_PHP_IMAGE_ARCHIVE RENTACAR_PHP_IMAGE_SHA256
 require_image_archive RENTACAR_POSTGRES_IMAGE_ARCHIVE RENTACAR_POSTGRES_IMAGE_SHA256
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-if [[ -n "$sonar_test_report_dir" ]]; then
-    [[ "$run_js_tests" == 'true' && "$#" -eq 1 && "$1" == 'tests' ]] || fail 'Sonar test reports require the complete PHP suite and JavaScript tests in one run.'
-    [[ "$sonar_test_report_dir" == /* && ! -L "$sonar_test_report_dir" ]] || fail 'RENTACAR_SONAR_TEST_REPORTS_DIR must be an absolute, non-symlink path.'
-    mkdir -p "$sonar_test_report_dir"
-    [[ ! -L "$sonar_test_report_dir" && -d "$sonar_test_report_dir" ]] || fail 'Sonar test report destination must be a real directory.'
-fi
 if command -v uuidgen >/dev/null 2>&1; then
     run_id="$(uuidgen | tr '[:upper:]' '[:lower:]' | tr -d '-')"
 elif command -v php >/dev/null 2>&1; then
@@ -283,15 +276,10 @@ printf 'PHP: %s (%s; %s)\nPostgreSQL: %s (%s; %s)\n' \
 
 printf 'Copiando código a un scratch temporal sin `.env`, credenciales ni datos de storage.\n'
 [[ -d "$project_root/vendor" && ! -L "$project_root/vendor" ]] || fail 'Se requiere vendor/ local para no instalar dependencias durante la prueba.'
-node_test_files=()
 if [[ "$run_js_tests" == 'true' ]]; then
     [[ -d "$project_root/node_modules" && ! -L "$project_root/node_modules" ]] || fail 'Se requiere node_modules/ para las pruebas JS aisladas.'
-    for js_test_path in "$project_root"/tests/js/*.test.js "$project_root"/tests/js/*.test.cjs; do
-        [[ -f "$js_test_path" && ! -L "$js_test_path" ]] || continue
-        node_test_files+=("${js_test_path#"$project_root"/}")
-    done
 fi
-mkdir -p "$scratch/app/public/build" "$scratch/sonar-test-reports"
+mkdir -p "$scratch/app/public/build"
 source_list="$scratch/source-files.nul"
 source_manifest="$scratch/copy-files.nul"
 git -C "$project_root" ls-files -co --exclude-standard -z > "$source_list" || fail 'No se pudo enumerar el código local.'
@@ -471,7 +459,6 @@ printf 'Preparando scratch escribible en tmpfs para las pruebas.\n'
 docker_in_vm exec --user 0:0 "$php_container" /bin/sh -c \
     'mkdir -p \
         /tmp/home \
-        /tmp/sonar-test-reports \
         /app/storage/app/public \
         /app/storage/framework/cache/data \
         /app/storage/framework/sessions \
@@ -482,7 +469,7 @@ docker_in_vm exec --user 0:0 "$php_container" /bin/sh -c \
         /app/bootstrap/cache \
         /app/.phpunit.cache && \
         chmod -R a+rwX /app/storage /app/bootstrap/cache /app/.phpunit.cache && \
-        chmod 1777 /tmp/home /tmp/sonar-test-reports'
+        chmod 1777 /tmp/home'
 
 printf 'Verificando loopback y base vacía desde el proceso PHP aislado.\n'
 docker_in_vm exec --user 65532:65532 --env "RENTACAR_TEST_DATABASE=$test_database" "$php_container" php -r '
@@ -527,11 +514,6 @@ for test_file in "${test_targets[@]}"; do
     [[ "$test_file" =~ ^tests(/[-[:alnum:]_]+)*(\.php)?$ ]] || fail "Ruta de prueba no permitida: $test_file"
     [[ -e "$project_root/$test_file" && ! -L "$project_root/$test_file" ]] || fail "No existe una ruta de prueba regular: $test_file"
     printf 'Ejecutando %s.\n' "$test_file"
-    php_test_args=(php artisan test --compact)
-    if [[ -n "$sonar_test_report_dir" ]]; then
-        php_test_args=(vendor/bin/phpunit --configuration=phpunit.xml --log-junit=/tmp/sonar-test-reports/phpunit.xml)
-    fi
-    php_test_args+=("$test_file")
     run_status=0
     perl -e 'my $seconds = shift; alarm $seconds; exec @ARGV or die $!;' 300 \
         "${docker_command[@]}" exec \
@@ -544,7 +526,7 @@ for test_file in "${test_targets[@]}"; do
         TMPDIR=/tmp \
         DB_DATABASE="$test_database" \
         RENTACAR_TEST_DATABASE="$test_database" \
-        "${php_test_args[@]}" || run_status=$?
+        php artisan test --compact "$test_file" || run_status=$?
 
     if [[ "$run_status" -ne 0 ]]; then
         fail "La prueba $test_file terminó con código $run_status. Se limpiarán los recursos temporales."
@@ -555,21 +537,7 @@ if [[ "$run_js_tests" == 'true' ]]; then
     for npm_command in test build; do
         printf 'Ejecutando npm %s dentro del contenedor aislado.\n' "$npm_command"
         run_status=0
-        if [[ "$npm_command" == 'test' && -n "$sonar_test_report_dir" ]]; then
-            js_report_index=0
-            for js_test_file in "${node_test_files[@]}"; do
-                js_report_index=$((js_report_index + 1))
-                perl -e 'my $seconds = shift; alarm $seconds; exec @ARGV or die $!;' 300 \
-                    "${docker_command[@]}" exec --user 65532:65532 --workdir /app "$php_container" \
-                    /usr/bin/env -i \
-                    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-                    HOME=/tmp/home TMPDIR=/tmp CI=true \
-                    node --test --test-reporter=spec --test-reporter=junit \
-                        --test-reporter-destination=stdout \
-                        --test-reporter-destination="/tmp/sonar-test-reports/javascript-$js_report_index.xml" \
-                        "$js_test_file" || { run_status=$?; break; }
-            done
-        elif [[ "$npm_command" == 'test' ]]; then
+        if [[ "$npm_command" == 'test' ]]; then
             perl -e 'my $seconds = shift; alarm $seconds; exec @ARGV or die $!;' 300 \
                 "${docker_command[@]}" exec --user 65532:65532 --workdir /app "$php_container" \
                 /usr/bin/env -i \
@@ -584,39 +552,6 @@ if [[ "$run_js_tests" == 'true' ]]; then
         fi
         if [[ "$run_status" -ne 0 ]]; then
             fail "npm $npm_command terminó con código $run_status. Se limpiarán los recursos temporales."
-        fi
-        if [[ "$npm_command" == 'test' && -n "$sonar_test_report_dir" ]]; then
-            report_path=/tmp/sonar-test-reports/phpunit.xml
-            docker_in_vm exec "$php_container" test -f "$report_path"
-            docker_in_vm exec "$php_container" test ! -L "$report_path"
-            docker_in_vm exec "$php_container" cat "$report_path" > "$scratch/sonar-test-reports/phpunit.xml"
-            js_report_index=0
-            for js_test_file in "${node_test_files[@]}"; do
-                js_report_index=$((js_report_index + 1))
-                report_name="javascript-$js_report_index.xml"
-                report_path="/tmp/sonar-test-reports/$report_name"
-                docker_in_vm exec "$php_container" test -f "$report_path"
-                docker_in_vm exec "$php_container" test ! -L "$report_path"
-                docker_in_vm exec "$php_container" cat "$report_path" > "$scratch/sonar-test-reports/$report_name"
-            done
-            printf '%s\n' "${node_test_files[@]}" > "$scratch/sonar-test-reports/javascript-test-files.txt"
-            for report in "$scratch/sonar-test-reports"/*.xml; do
-                [[ -f "$report" && ! -L "$report" ]] || fail 'El reporte Sonar no es un archivo regular.'
-                report_size="$(wc -c < "$report")"
-                [[ "$report_size" -le "$max_file_size_bytes" ]] || fail 'El reporte Sonar supera el límite de tamaño permitido.'
-            done
-            [[ -f "$scratch/sonar-test-reports/phpunit.xml" && -f "$scratch/sonar-test-reports/javascript-test-files.txt" ]] || fail 'Faltan el reporte PHPUnit o el manifiesto JavaScript.'
-            for report_name in phpunit.xml javascript-test-files.txt; do
-                [[ ! -L "$sonar_test_report_dir/$report_name" ]] || fail "El destino del reporte es un symlink: $report_name."
-                cp "$scratch/sonar-test-reports/$report_name" "$sonar_test_report_dir/$report_name"
-            done
-            for js_report_index in "${!node_test_files[@]}"; do
-                js_report_index=$((js_report_index + 1))
-                report_name="javascript-$js_report_index.xml"
-                [[ ! -L "$sonar_test_report_dir/$report_name" ]] || fail "El destino del reporte es un symlink: $report_name."
-                cp "$scratch/sonar-test-reports/$report_name" "$sonar_test_report_dir/$report_name"
-            done
-            printf 'Reportes PHPUnit y JavaScript exportados para SonarQube.\n'
         fi
     done
 fi
