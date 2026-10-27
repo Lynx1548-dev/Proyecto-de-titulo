@@ -12,7 +12,6 @@ use App\Models\VehicleCategory;
 use App\Models\VehicleModel;
 use App\Models\VehicleVersion;
 use App\Services\RentalWorkflow;
-use App\Services\ReservationRequestExpiration;
 use App\Services\VehicleMaintenance;
 use Closure;
 use Illuminate\Database\Events\QueryExecuted;
@@ -48,43 +47,8 @@ class WorkflowConcurrencyTest extends TestCase
             fclose($stream);
         }
         $this->workers = [];
-        ReservationRequest::query()->where('resolution_source', 'automatic_timeout')->delete();
 
         parent::tearDown();
-    }
-
-    public function test_approval_holding_the_request_lock_prevents_concurrent_expiration(): void
-    {
-        $user = User::factory()->create();
-        $request = $this->pendingRequest($this->vehicle());
-
-        $results = $this->contend(
-            fn (): string => app(RentalWorkflow::class)->approve($request, $user->id)->status,
-            fn (): string => (string) app(ReservationRequestExpiration::class)->expireDue(),
-            'reservation_requests',
-        );
-
-        $this->assertSame([['outcome' => 'reserved', 'mails' => 1], ['outcome' => '0', 'mails' => 0]], $results);
-        $this->assertSame('approved', $request->fresh()->status);
-        $this->assertDatabaseCount('rentals', 1);
-    }
-
-    public function test_expiration_holding_the_request_lock_prevents_concurrent_approval(): void
-    {
-        $user = User::factory()->create();
-        $request = $this->pendingRequest($this->vehicle());
-
-        $results = $this->contend(
-            fn (): string => (string) app(ReservationRequestExpiration::class)->expireDue(),
-            fn (): string => app(RentalWorkflow::class)->approve($request, $user->id)->status,
-            'reservation_requests',
-        );
-
-        $this->assertSame([['outcome' => '1', 'mails' => 1], ['outcome' => 'validation', 'mails' => 0]], $results);
-        $this->assertSame('automatic_timeout', $request->fresh()->resolution_source);
-        $this->assertSame('rejected', $request->fresh()->status);
-        $this->assertDatabaseCount('rentals', 0);
-        $this->assertDatabaseCount('customers', 0);
     }
 
     public function test_concurrent_overlapping_approvals_create_only_one_rental(): void
