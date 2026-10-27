@@ -97,7 +97,7 @@ class EmployeesTest extends TestCase
     public function test_search_finds_employees_by_name_surname_and_email_and_excludes_admins(): void
     {
         $employee = User::factory()->create(['name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'ana@example.com']);
-        $other = User::factory()->create(['name' => 'Juan', 'last_name' => 'Soto']);
+        $other = User::factory()->create(['name' => 'Juan', 'last_name' => 'Soto', 'email' => 'other.employee@example.test']);
         foreach (['ANA', 'pérez', 'ANA@EXAMPLE.COM', 'ana pérez'] as $search) {
             Livewire::test(ListEmployees::class)->searchTable($search)
                 ->assertCanSeeTableRecords([$employee])->assertCanNotSeeTableRecords([$other, auth()->user()]);
