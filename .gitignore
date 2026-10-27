@@ -69,12 +69,3 @@ REGLAS_NEGOCIO_Y_DECISIONES.md
 # Local-only development fixtures
 /database/seeders/DevelopmentSeeder.php
 /tests/Feature/DatabaseSeederTest.php
-
-# Local-only SonarQube configuration, reports, and analysis cache
-/SONARQUBE_ANALISIS_PROFUNDO.md
-/sonar-project.properties
-/sonarqube-local.sh
-/.sonarqube.local.env
-/.scannerwork/
-/.sonarlint/
-/node_modules/.cache/sonarqube/
