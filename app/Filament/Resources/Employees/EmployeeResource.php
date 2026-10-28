@@ -101,7 +101,7 @@ class EmployeeResource extends Resource
             TextColumn::make('role')->label('Cargo')->formatStateUsing(fn () => 'Empleado'),
             TextColumn::make('is_active')->label('Estado')->badge()->formatStateUsing(fn (bool $state) => $state ? 'Activo' : 'Desvinculado')
                 ->color(fn (bool $state) => $state ? 'success' : 'gray'),
-            TextColumn::make('created_at')->label('Registrado el')->date('d/m/Y')->sortable()->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('created_at')->label('Registrado el')->dateTime('d/m/Y')->timezone(config('app.business_timezone'))->sortable()->toggleable(isToggledHiddenByDefault: true),
         ])->filters([
             SelectFilter::make('is_active')->label('Estado')->options(['1' => 'Activos', '0' => 'Desvinculados']),
         ])->recordActions([

@@ -19,6 +19,7 @@ use App\Models\VehicleModel;
 use App\Models\VehicleVersion;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -119,6 +120,19 @@ class CustomersTest extends TestCase
             ->assertSee('Devolvió el vehículo limpio y a tiempo.');
         Livewire::test(ObservationsRelationManager::class, ['ownerRecord' => $other, 'pageClass' => ViewCustomer::class])
             ->assertCanNotSeeTableRecords([$observation])->assertSee('Este cliente no tiene observaciones');
+    }
+
+    public function test_observation_date_is_shown_in_chilean_time_in_list_and_detail(): void
+    {
+        $this->travelTo(Carbon::parse('2026-04-05 03:30:00 UTC'));
+        $customer = $this->customer();
+        $observation = CustomerObservation::create([
+            'customer_id' => $customer->id, 'user_id' => auth()->id(), 'title' => 'Observación', 'description' => 'Detalle',
+        ]);
+
+        Livewire::test(ObservationsRelationManager::class, ['ownerRecord' => $customer, 'pageClass' => ViewCustomer::class])
+            ->assertSee('04/04/2026 23:30')->callTableAction('view', $observation)->assertSee('04/04/2026 23:30');
+        $this->assertSame('2026-04-05 03:30:00', $observation->fresh()->created_at->toDateTimeString());
     }
 
     public function test_observation_requires_title_and_description(): void

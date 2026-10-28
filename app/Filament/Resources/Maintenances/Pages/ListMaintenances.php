@@ -40,7 +40,7 @@ class ListMaintenances extends ListRecords
                 Select::make('vehicle_id')->label('Vehículo')->required()->searchable()->options(fn () => Vehicle::query()->where('is_active', true)->with('vehicleVersion.vehicleModel.brand')->get()->mapWithKeys(fn (Vehicle $vehicle) => [$vehicle->id => trim($vehicle->license_plate.' · '.$vehicle->vehicleVersion?->vehicleModel?->brand?->name.' '.$vehicle->vehicleVersion?->vehicleModel?->name)])->all()),
                 TextInput::make('title')->label('Título')->required()->maxLength(150),
                 Textarea::make('description')->label('Descripción')->required()->maxLength(5000),
-                DatePicker::make('due_on')->label('Fecha programada')->required()->minDate(now('America/Santiago')->toDateString()),
+                DatePicker::make('due_on')->label('Fecha programada')->required()->minDate(now(config('app.business_timezone'))->toDateString()),
             ])->modalSubmitActionLabel('Programar mantención')
                 ->action(fn (array $data) => ReservationRequestResource::runWorkflow(fn () => app(VehicleMaintenance::class)->schedule(auth()->id(), $data), 'Mantenimiento programado')),
         ];

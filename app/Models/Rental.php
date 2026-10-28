@@ -53,7 +53,7 @@ class Rental extends Model
             return false;
         }
 
-        $today = now('America/Santiago')->toDateString();
+        $today = now(config('app.business_timezone'))->toDateString();
         $startDate = $this->start_date->toDateString();
         $endDate = $this->end_date->toDateString();
 
@@ -62,7 +62,7 @@ class Rental extends Model
 
     public function scopeOverdue(Builder $query): Builder
     {
-        $today = now('America/Santiago')->toDateString();
+        $today = now(config('app.business_timezone'))->toDateString();
 
         return $query->where(function (Builder $query) use ($today): void {
             $query->where(fn (Builder $query) => $query->where('status', 'reserved')->whereDate('start_date', '<', $today))
@@ -72,7 +72,7 @@ class Rental extends Model
 
     public function isOverdue(): bool
     {
-        $today = now('America/Santiago')->toDateString();
+        $today = now(config('app.business_timezone'))->toDateString();
 
         return ($this->status === 'reserved' && $this->start_date->toDateString() < $today)
             || ($this->status === 'active' && $this->end_date->toDateString() < $today);

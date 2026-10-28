@@ -13,7 +13,7 @@ class VehicleMaintenance
 {
     public function activateDue(): int
     {
-        $today = now('America/Santiago')->toDateString();
+        $today = now(config('app.business_timezone'))->toDateString();
         $dueMaintenances = Maintenance::query()->where('status', 'scheduled')
             ->whereDate('due_on', '<=', $today)
             ->whereHas('vehicle', fn (Builder $query) => $query->where('is_active', true))
@@ -57,15 +57,15 @@ class VehicleMaintenance
                 throw ValidationException::withMessages(['maintenance' => 'Reactiva el vehículo antes de ingresar una mantención.']);
             }
             if ($vehicle->maintenances()->where('status', 'in_progress')->exists()
-                || $this->hasConflictingRental($vehicle, now('America/Santiago')->toDateString())) {
+                || $this->hasConflictingRental($vehicle, now(config('app.business_timezone'))->toDateString())) {
                 throw ValidationException::withMessages(['maintenance' => 'El vehículo está arrendado, reservado o ya tiene una mantención en curso.']);
             }
-            $end = filled($data['end_date'] ?? null) ? Carbon::parse($data['end_date'])->endOfDay() : null;
+            $end = filled($data['end_date'] ?? null) ? Carbon::parse($data['end_date'], config('app.business_timezone'))->addDay()->startOfDay()->subSecond()->utc() : null;
             if ($end && $end->lt(now())) {
                 throw ValidationException::withMessages(['maintenance' => 'La fecha estimada de término no puede estar en el pasado.']);
             }
             $attributes = ['vehicle_id' => $vehicle->id, 'user_id' => $userId, 'title' => $data['title'],
-                'description' => $data['description'] ?? null, 'due_on' => now('America/Santiago')->toDateString(),
+                'description' => $data['description'] ?? null, 'due_on' => now(config('app.business_timezone'))->toDateString(),
                 'blocked_from' => $end ? now() : null, 'blocked_until' => $end, 'started_at' => now(), 'status' => 'in_progress'];
             if ($scheduled) {
                 $attributes['due_on'] = $scheduled->due_on;

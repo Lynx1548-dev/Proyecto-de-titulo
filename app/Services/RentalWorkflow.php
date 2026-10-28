@@ -21,7 +21,7 @@ class RentalWorkflow
             $vehicle = Vehicle::query()->whereKey($request->vehicle_id)->lockForUpdate()->firstOrFail();
             $request = ReservationRequest::query()->whereKey($request->id)->lockForUpdate()->firstOrFail();
             $this->ensure($request->status === 'pending', 'Esta solicitud ya fue resuelta.');
-            $today = now('America/Santiago')->toDateString();
+            $today = now(config('app.business_timezone'))->toDateString();
             $this->ensure($request->start_date->toDateString() >= $today, 'La fecha de retiro ya pasó. Rechaza esta solicitud y solicita un nuevo período.');
             $this->ensure(Vehicle::query()->whereKey($vehicle->id)->availableBetween($request->start_date->toDateString(), $request->end_date->toDateString())->exists(), 'El vehículo ya no está disponible para ese período.');
             $rut = Customer::normalizeRut($request->contact_rut);
@@ -80,7 +80,7 @@ class RentalWorkflow
     {
         DB::transaction(function () use ($rental) {
             $rental = Rental::query()->whereKey($rental->id)->lockForUpdate()->firstOrFail();
-            $this->ensure($rental->status === 'reserved' && $rental->start_date->toDateString() < now('America/Santiago')->toDateString(), 'Solo puedes cerrar una reserva que no se retiró a tiempo.');
+            $this->ensure($rental->status === 'reserved' && $rental->start_date->toDateString() < now(config('app.business_timezone'))->toDateString(), 'Solo puedes cerrar una reserva que no se retiró a tiempo.');
             $rental->update(['status' => 'cancelled']);
             Mail::to($rental->customer->email)->queue(new RentalCancelledMail($rental));
         });

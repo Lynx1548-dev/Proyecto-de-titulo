@@ -42,8 +42,8 @@ class MaintenanceResource extends Resource
                 ->color(fn (Maintenance $record) => match ($record->displayStatus()) {
                     'Próxima', 'Pendiente' => 'warning', 'En curso' => 'info', 'Realizada' => 'success', default => 'gray',
                 }),
-            TextColumn::make('started_at')->label('Inicio')->dateTime('d/m/Y H:i')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
-            TextColumn::make('completed_at')->label('Finalización')->dateTime('d/m/Y H:i')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('started_at')->label('Inicio')->dateTime('d/m/Y H:i')->timezone(config('app.business_timezone'))->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('completed_at')->label('Finalización')->dateTime('d/m/Y H:i')->timezone(config('app.business_timezone'))->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
         ])->recordActions([
             Action::make('complete')->label('Finalizar mantención')->color('success')->requiresConfirmation()
                 ->visible(fn (Maintenance $record) => $record->status === 'in_progress')

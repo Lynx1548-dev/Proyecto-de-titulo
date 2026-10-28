@@ -36,6 +36,7 @@ use Filament\Facades\Filament;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Mail\Transport\ArrayTransport;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -56,7 +57,7 @@ class VehicleCatalogTest extends TestCase
     {
         parent::setUp();
         $this->withoutVite();
-        $this->travelTo(now('America/Santiago')->setDate(2026, 10, 1)->setTime(12, 0));
+        $this->travelTo(now(config('app.business_timezone'))->setDate(2026, 10, 1)->setTime(12, 0));
     }
 
     protected function tearDown(): void
@@ -237,6 +238,22 @@ class VehicleCatalogTest extends TestCase
         $this->get($catalogUrl)->assertInertia(fn (Assert $page) => $page
             ->has('vehicles.data', 1)
             ->where('vehicles.data.0.id', $vehicle->id));
+    }
+
+    public function test_catalog_uses_chilean_date_around_midnight_and_daylight_saving_changes(): void
+    {
+        foreach ([
+            ['2026-04-05 02:59:00 UTC', '2026-04-04'],
+            ['2026-04-05 04:00:00 UTC', '2026-04-05'],
+            ['2026-09-06 03:59:00 UTC', '2026-09-05'],
+            ['2026-09-06 04:00:00 UTC', '2026-09-06'],
+        ] as [$instant, $today]) {
+            $this->travelTo(Carbon::parse($instant));
+            $this->get('/')->assertInertia(fn (Assert $page) => $page->where('today', $today)->where('filters.start_date', $today));
+            $this->get('/?start_date='.$today.'&end_date='.$today)->assertSessionHasNoErrors();
+            $yesterday = Carbon::parse($today)->subDay()->toDateString();
+            $this->get('/?start_date='.$yesterday.'&end_date='.$yesterday)->assertSessionHasErrors('start_date');
+        }
     }
 
     public function test_invalid_dates_are_rejected(): void
@@ -440,6 +457,19 @@ class VehicleCatalogTest extends TestCase
         $this->actingAs(User::factory()->create());
         Livewire::test(ListReservationRequests::class)->assertSuccessful()->assertCanSeeTableRecords([$reservation])->assertSee('Pendiente');
         Livewire::test(ViewReservationRequest::class, ['record' => $reservation->id])->assertSuccessful()->assertSee('ana@example.com')->assertSee('04/10/2026')->assertSee('Av. República 123, Limache');
+    }
+
+    public function test_request_dates_display_chilean_time_but_keep_calendar_dates_unchanged(): void
+    {
+        $this->travelTo(Carbon::parse('2026-09-06 04:15:00 UTC'));
+        $request = $this->pendingRequest('2026-09-06', '2026-09-07');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(ListReservationRequests::class)->assertSee('06/09/2026 01:15');
+        Livewire::test(ViewReservationRequest::class, ['record' => $request->id])
+            ->assertSee('06/09/2026 01:15')->assertSee('06/09/2026')->assertSee('07/09/2026');
+        $this->assertSame('2026-09-06 04:15:00', $request->fresh()->created_at->toDateTimeString());
     }
 
     public function test_filament_shows_the_current_estimate_for_the_requested_period(): void
@@ -958,6 +988,23 @@ class VehicleCatalogTest extends TestCase
         $this->assertDatabaseCount('maintenances', 1);
     }
 
+    public function test_maintenance_end_date_is_the_end_of_the_chilean_day_stored_in_utc(): void
+    {
+        $user = User::factory()->create();
+        foreach ([
+            ['2026-04-05 03:30:00 UTC', '2026-04-04', '2026-04-05 03:59:59'],
+            ['2026-09-06 02:30:00 UTC', '2026-09-05', '2026-09-06 03:59:59'],
+            ['2026-09-06 04:30:00 UTC', '2026-09-06', '2026-09-07 02:59:59'],
+        ] as [$instant, $endDate, $expectedUtc]) {
+            $this->travelTo(Carbon::parse($instant));
+            $vehicle = $this->vehicle();
+            app(VehicleMaintenance::class)->start($vehicle, $user->id, ['title' => 'Mantención', 'end_date' => $endDate]);
+            $maintenance = $vehicle->maintenances()->sole();
+            $this->assertSame($endDate, $maintenance->due_on->toDateString());
+            $this->assertSame($expectedUtc, $maintenance->blocked_until->toDateTimeString());
+        }
+    }
+
     public function test_manual_maintenance_rejects_outstanding_reservations(): void
     {
         $vehicle = $this->vehicle();
@@ -1032,7 +1079,7 @@ class VehicleCatalogTest extends TestCase
             'vehicle_id' => $vehicle->id,
             'user_id' => $user->id,
             'title' => 'Mantención vencida',
-            'due_on' => now('America/Santiago')->subDay()->toDateString(),
+            'due_on' => now(config('app.business_timezone'))->subDay()->toDateString(),
             'status' => 'scheduled',
         ]);
         $activationQueries = 0;
@@ -1321,7 +1368,7 @@ class VehicleCatalogTest extends TestCase
         return Maintenance::create($attributes + [
             'user_id' => auth()->id() ?? User::factory()->create()->id,
             'title' => 'Revisión',
-            'due_on' => now('America/Santiago')->toDateString(),
+            'due_on' => now(config('app.business_timezone'))->toDateString(),
             'started_at' => in_array($attributes['status'], ['in_progress', 'completed'], true) ? now() : null,
             'completed_at' => $attributes['status'] === 'completed' ? now() : null,
         ]);

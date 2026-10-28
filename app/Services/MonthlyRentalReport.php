@@ -11,7 +11,7 @@ class MonthlyRentalReport
     public function forMonth(string $month): array
     {
         Validator::make(['month' => $month], ['month' => ['required', 'date_format:Y-m']], ['month.date_format' => 'Selecciona un mes válido.'])->validate();
-        $start = Carbon::createFromFormat('!Y-m', $month, 'America/Santiago');
+        $start = Carbon::createFromFormat('!Y-m', $month, config('app.business_timezone'));
         $base = DB::table('rentals')->whereIn('rentals.status', ['active', 'completed'])
             ->where('rentals.start_date', '>=', $start->toDateString())
             ->where('rentals.start_date', '<', $start->copy()->addMonth()->toDateString());

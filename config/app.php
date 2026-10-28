@@ -67,6 +67,8 @@ return [
 
     'timezone' => 'UTC',
 
+    'business_timezone' => 'America/Santiago',
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

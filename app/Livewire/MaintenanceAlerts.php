@@ -9,7 +9,7 @@ class MaintenanceAlerts extends Component
 {
     public function render()
     {
-        $today = now('America/Santiago');
+        $today = now(config('app.business_timezone'));
         $alerts = Maintenance::query()->with('vehicle')->whereHas('vehicle', fn ($query) => $query->where('is_active', true))
             ->where(fn ($query) => $query->where('status', 'in_progress')
                 ->orWhere(fn ($query) => $query->where('status', 'scheduled')->whereDate('due_on', '<=', $today->copy()->addDays(3)->toDateString())))

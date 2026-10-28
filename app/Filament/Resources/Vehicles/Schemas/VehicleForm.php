@@ -51,7 +51,7 @@ class VehicleForm
                             ->label('Año')
                             ->integer()
                             ->minValue(1900)
-                            ->maxValue(now()->year)
+                            ->maxValue(now(config('app.business_timezone'))->year)
                             ->required(),
 
                         TextInput::make('license_plate')

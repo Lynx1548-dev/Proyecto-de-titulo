@@ -21,7 +21,7 @@ class Maintenance extends Model
 
     public function displayStatus(): string
     {
-        $today = now('America/Santiago');
+        $today = now(config('app.business_timezone'));
         $todayDate = $today->toDateString();
         $threeDaysFromNow = $today->copy()->addDays(3)->toDateString();
 
