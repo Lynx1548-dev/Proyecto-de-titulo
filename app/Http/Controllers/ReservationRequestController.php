@@ -22,7 +22,7 @@ class ReservationRequestController extends Controller
     {
         // These query parameters are protected by the signed route, independently of POST data.
         return Validator::make($request->query(), [
-            'start_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.now('America/Santiago')->toDateString()],
+            'start_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.now(config('app.business_timezone'))->toDateString()],
             'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
         ], [
             '*.required' => 'Selecciona las fechas en el catálogo.',

@@ -46,7 +46,7 @@ class RentalResource extends Resource
                 ->color(fn (Rental $record) => $record->isOverdue() ? 'danger' : match ($record->status) {
                     'active' => 'success', 'reserved' => 'warning', default => 'gray'
                 }),
-            TextColumn::make('returned_at')->label('Finalizado el')->dateTime('d/m/Y H:i')->placeholder('—'),
+            TextColumn::make('returned_at')->label('Finalizado el')->dateTime('d/m/Y H:i')->timezone(config('app.business_timezone'))->placeholder('—'),
         ])->recordActions([
             Action::make('start')->label('Registrar entrega')->color('success')->requiresConfirmation()
                 ->modalHeading('Registrar entrega del vehículo')

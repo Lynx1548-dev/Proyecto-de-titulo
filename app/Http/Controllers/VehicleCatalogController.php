@@ -17,7 +17,7 @@ class VehicleCatalogController extends Controller
 {
     public function index(Request $request): Response
     {
-        $today = now('America/Santiago')->toDateString();
+        $today = now(config('app.business_timezone'))->toDateString();
         $filters = array_merge([
             'pickup_location' => 'Limache', 'start_date' => $today, 'end_date' => $today,
             'transmission' => '', 'category' => '', 'min_price' => '', 'max_price' => '',
@@ -87,7 +87,7 @@ class VehicleCatalogController extends Controller
         if (! $request->query('signature')) {
             $period = $request->session()->get('catalog.period');
 
-            if (! $period || $period['start_date'] < now('America/Santiago')->toDateString()) {
+            if (! $period || $period['start_date'] < now(config('app.business_timezone'))->toDateString()) {
                 return redirect()->route('home')->with('notice', 'Selecciona las fechas en el catálogo antes de solicitar un vehículo.');
             }
 

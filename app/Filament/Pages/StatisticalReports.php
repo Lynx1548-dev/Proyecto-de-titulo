@@ -34,7 +34,7 @@ class StatisticalReports extends Page
 
     public function mount(): void
     {
-        $this->month = $this->reportMonth = now('America/Santiago')->format('Y-m');
+        $this->month = $this->reportMonth = now(config('app.business_timezone'))->format('Y-m');
     }
 
     public function applyMonth(): void

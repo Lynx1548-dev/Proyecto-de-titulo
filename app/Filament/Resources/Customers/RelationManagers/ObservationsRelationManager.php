@@ -37,7 +37,7 @@ class ObservationsRelationManager extends RelationManager
         return $table->columns([
             TextColumn::make('title')->label('Título')->searchable()->wrap()->placeholder('Sin título'),
             TextColumn::make('description')->label('Descripción')->limit(100)->wrap(),
-            TextColumn::make('created_at')->label('Fecha')->dateTime('d/m/Y H:i')->sortable(),
+            TextColumn::make('created_at')->label('Fecha')->dateTime('d/m/Y H:i')->timezone(config('app.business_timezone'))->sortable(),
             TextColumn::make('user.name')->label('Registrada por'),
         ])->headerActions([
             CreateAction::make()->label('Agregar observación')->modalHeading('Nueva observación')->modalSubmitActionLabel('Guardar observación')
@@ -52,7 +52,7 @@ class ObservationsRelationManager extends RelationManager
             ViewAction::make()->label('Ver detalle')->slideOver()->modalHeading('Detalle de observación')->schema([
                 TextEntry::make('title')->label('Título')->placeholder('Sin título'),
                 TextEntry::make('description')->label('Descripción')->columnSpanFull(),
-                TextEntry::make('created_at')->label('Fecha')->dateTime('d/m/Y H:i'),
+                TextEntry::make('created_at')->label('Fecha')->dateTime('d/m/Y H:i')->timezone(config('app.business_timezone')),
                 TextEntry::make('user.name')->label('Registrada por'),
             ]),
         ])->defaultSort('created_at', 'desc')->emptyStateHeading('Este cliente no tiene observaciones')->emptyStateDescription(null);

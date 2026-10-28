@@ -20,7 +20,7 @@ class VehicleMaintenanceActions
                 ->schema([
                     TextInput::make('title')->label('Motivo de mantención')->required()->maxLength(150),
                     Textarea::make('description')->label('Detalle')->maxLength(2000),
-                    DatePicker::make('end_date')->label('Fecha estimada de término')->minDate(now('America/Santiago')->toDateString()),
+                    DatePicker::make('end_date')->label('Fecha estimada de término')->minDate(now(config('app.business_timezone'))->toDateString()),
                 ])->action(fn (Vehicle $record, array $data) => ReservationRequestResource::runWorkflow(fn () => app(VehicleMaintenance::class)->start($record, auth()->id(), $data), 'Vehículo ingresado a mantención'))
                 ->after(fn (Vehicle $record) => $record->refresh()),
             Action::make('completeMaintenance')->label('Finalizar mantención')->requiresConfirmation()

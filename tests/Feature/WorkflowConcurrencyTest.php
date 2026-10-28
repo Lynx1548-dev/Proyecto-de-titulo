@@ -33,7 +33,7 @@ class WorkflowConcurrencyTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->travelTo(now('America/Santiago')->setDate(2026, 10, 1)->setTime(12, 0));
+        $this->travelTo(now(config('app.business_timezone'))->setDate(2026, 10, 1)->setTime(12, 0));
         $this->assertTrue(function_exists('pcntl_fork') && function_exists('posix_kill'), 'Concurrency regression requires pcntl and posix.');
     }
 

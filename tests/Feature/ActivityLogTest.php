@@ -33,7 +33,7 @@ class ActivityLogTest extends TestCase
     {
         parent::setUp();
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $this->travelTo(now('America/Santiago')->setDate(2026, 10, 1)->setTime(12, 0));
+        $this->travelTo(now(config('app.business_timezone'))->setDate(2026, 10, 1)->setTime(12, 0));
     }
 
     public function test_customer_history_records_actor_changes_soft_deletion_and_restoration_without_contact_values(): void

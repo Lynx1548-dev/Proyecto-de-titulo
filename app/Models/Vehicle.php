@@ -79,7 +79,7 @@ class Vehicle extends Model
 
     public function scopeWithOperationalStatus(Builder $query): Builder
     {
-        $today = now('America/Santiago')->toDateString();
+        $today = now(config('app.business_timezone'))->toDateString();
 
         return $query->withExists([
             'rentals as currently_rented' => fn ($query) => $query->where('status', 'active'),
