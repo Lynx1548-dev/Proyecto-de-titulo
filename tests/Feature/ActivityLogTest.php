@@ -64,9 +64,11 @@ class ActivityLogTest extends TestCase
         $model = VehicleModel::create(['brand_id' => $brand->id, 'vehicle_category_id' => $category->id, 'name' => 'RAV4']);
         $version = VehicleVersion::create(['vehicle_model_id' => $model->id, 'name' => 'Manual', 'transmission' => 'Manual', 'fuel_type' => 'Gasolina', 'passenger_capacity' => 5]);
         $vehicle = Vehicle::create(['vehicle_version_id' => $version->id, 'license_plate' => 'LOGS12', 'year' => 2024, 'daily_rate' => 45000, 'is_active' => true]);
-        $request = ReservationRequest::create(['vehicle_id' => $vehicle->id, 'contact_first_name' => 'Ana', 'contact_last_name' => 'Pérez', 'contact_rut' => '123456789', 'contact_email' => 'ana@example.test', 'contact_phone' => '+56 9 1234 5678', 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'pending']);
+        $request = ReservationRequest::create(['vehicle_id' => $vehicle->id, 'contact_first_name' => 'Ana', 'contact_last_name' => 'Pérez', 'contact_rut' => '123456789', 'contact_email' => 'ana@example.test', 'contact_phone' => '+56 9 1234 5678', 'start_date' => '2026-10-05', 'end_date' => '2026-10-06', 'start_time' => '10:30', 'end_time' => '17:30', 'status' => 'pending']);
 
         $rental = app(RentalWorkflow::class)->approve($request, $administrator->id);
+        $this->assertSame('10:30:00', $rental->fresh()->getRawOriginal('start_time'));
+        $this->assertSame('17:30:00', $rental->fresh()->getRawOriginal('end_time'));
         app(VehicleMaintenance::class)->schedule($administrator->id, ['vehicle_id' => $vehicle->id, 'title' => 'Revisión', 'due_on' => '2026-10-10']);
         CustomerObservation::create(['customer_id' => $rental->customer_id, 'user_id' => $administrator->id, 'title' => 'Observación', 'description' => 'Contenido privado']);
 

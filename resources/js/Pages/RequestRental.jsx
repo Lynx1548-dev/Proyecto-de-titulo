@@ -32,10 +32,10 @@ function RequestRental({ vehicle, period, submitUrl, days }) {
         <h1 className="text-4xl font-bold mb-8">Solicitar arriendo</h1>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <form onSubmit={handleSubmit} className="lg:col-span-2 space-y-8">
-            <RentalForm fechaInicio={period.start_date} fechaFin={period.end_date} />
-            <p className="text-gray-600">Para cambiar las fechas, <Link href={homeUrl} className="text-blue-600 underline">vuelve al catálogo</Link>.</p>
+            <RentalForm fechaInicio={period.start_date} fechaFin={period.end_date} horaInicio={period.start_time} horaFin={period.end_time} />
+            <p className="text-gray-600">Para cambiar las fechas u horas, <Link href={homeUrl} className="text-blue-600 underline">vuelve al catálogo</Link>.</p>
             {errors.availability && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">{errors.availability}</p>}
-            {(errors.start_date || errors.end_date) && <p role="alert" className="text-red-700">{errors.start_date || errors.end_date}</p>}
+            {(errors.start_date || errors.end_date || errors.start_time || errors.end_time) && <p role="alert" className="text-red-700">{errors.start_date || errors.end_date || errors.start_time || errors.end_time}</p>}
             <CustomerForm titulo="Datos del arrendatario" formData={data} handleChange={handleCustomerChange} errors={errors} required includeAddress />
             <button type="submit" disabled={processing} className="w-full bg-blue-600 text-white py-4 rounded-xl text-lg font-semibold hover:bg-blue-700 transition-colors disabled:opacity-60 disabled:cursor-wait">
               {processing ? 'Enviando…' : 'Enviar solicitud'}

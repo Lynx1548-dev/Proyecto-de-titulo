@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 class Vehicle extends Model
 {
@@ -57,16 +58,24 @@ class Vehicle extends Model
         });
     }
 
-    public function scopeAvailableBetween(Builder $query, string $startDate, string $endDate): Builder
+    public function scopeAvailableBetween(Builder $query, string $startDate, string $endDate, ?string $startTime = null): Builder
     {
         return $query->where('is_active', true)
-            ->whereDoesntHave('rentals', function (Builder $rentals) use ($startDate, $endDate): void {
-                $rentals->whereIn('status', ['reserved', 'active'])
-                    ->where(function (Builder $conflicts) use ($startDate, $endDate): void {
-                        $conflicts->overdue()->orWhere(function (Builder $period) use ($startDate, $endDate): void {
-                            $period->overlappingPeriod($startDate, $endDate);
+            ->whereDoesntHave('rentals', function (Builder $rentals) use ($startDate, $endDate, $startTime): void {
+                $rentals->where(function (Builder $conflicts) use ($startDate, $endDate, $startTime): void {
+                    $conflicts->where(function (Builder $active) use ($startDate, $endDate): void {
+                        $active->whereIn('status', ['reserved', 'active'])
+                            ->where(fn (Builder $period) => $period->overdue()->orWhere(fn (Builder $period) => $period->overlappingPeriod($startDate, $endDate)));
+                    })->orWhere(function (Builder $completed) use ($startDate, $endDate, $startTime): void {
+                        $dayStart = Carbon::parse($startDate, 'America/Santiago')->startOfDay()->utc();
+                        $cleanupStart = Carbon::parse($startDate.' '.($startTime ?? '00:00'), 'America/Santiago')->subHours(2)->utc();
+                        $afterEnd = Carbon::parse($endDate, 'America/Santiago')->addDay()->startOfDay()->utc();
+                        $completed->where('status', 'completed')->where(function (Builder $period) use ($dayStart, $cleanupStart, $afterEnd): void {
+                            $period->where(fn (Builder $returned) => $returned->where('returned_at', '>=', $dayStart)->where('returned_at', '<', $afterEnd))
+                                ->orWhere(fn (Builder $returned) => $returned->where('returned_at', '>', $cleanupStart)->where('returned_at', '<', $dayStart));
                         });
                     });
+                });
             })
             ->whereDoesntHave('maintenances', function (Builder $maintenances) use ($endDate): void {
                 $maintenances->where('status', 'in_progress')
