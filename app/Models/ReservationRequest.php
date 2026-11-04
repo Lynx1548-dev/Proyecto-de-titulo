@@ -9,7 +9,7 @@ class ReservationRequest extends Model
 {
     protected $fillable = [
         'vehicle_id', 'contact_first_name', 'contact_last_name', 'contact_rut', 'contact_email',
-        'contact_phone', 'contact_address', 'start_date', 'end_date', 'status', 'resolved_by_user_id', 'resolved_at', 'resolution_source', 'rejection_reason',
+        'contact_phone', 'contact_address', 'start_date', 'end_date', 'start_time', 'end_time', 'status', 'resolved_by_user_id', 'resolved_at', 'resolution_source', 'rejection_reason',
     ];
 
     protected function casts(): array

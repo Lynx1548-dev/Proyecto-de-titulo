@@ -5,12 +5,11 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Carbon;
 
 class Rental extends Model
 {
     protected $fillable = ['reservation_request_id', 'customer_id', 'vehicle_id', 'created_by_user_id',
-        'start_date', 'end_date', 'agreed_daily_rate', 'discount', 'status', 'delivered_at', 'returned_at'];
+        'start_date', 'end_date', 'start_time', 'end_time', 'agreed_daily_rate', 'discount', 'status', 'delivered_at', 'returned_at'];
 
     protected function casts(): array
     {
@@ -30,21 +29,8 @@ class Rental extends Model
 
     public function scopeOverlappingPeriod(Builder $query, string $startDate, string $endDate): Builder
     {
-        $endExclusive = $startDate === $endDate
-            ? Carbon::parse($endDate)->addDay()->toDateString()
-            : $endDate;
-
-        return $query->where(function (Builder $query) use ($startDate, $endExclusive): void {
-            $query->where(function (Builder $rentals) use ($startDate, $endExclusive): void {
-                $rentals->whereColumn('start_date', '<', 'end_date')
-                    ->where('start_date', '<', $endExclusive)
-                    ->where('end_date', '>', $startDate);
-            })->orWhere(function (Builder $rentals) use ($startDate, $endExclusive): void {
-                $rentals->whereColumn('start_date', '=', 'end_date')
-                    ->where('start_date', '>=', $startDate)
-                    ->where('start_date', '<', $endExclusive);
-            });
-        });
+        return $query->whereDate('start_date', '<=', $endDate)
+            ->whereDate('end_date', '>=', $startDate);
     }
 
     public function canStartToday(): bool

@@ -21,9 +21,13 @@ class RentalWorkflow
             $vehicle = Vehicle::query()->whereKey($request->vehicle_id)->lockForUpdate()->firstOrFail();
             $request = ReservationRequest::query()->whereKey($request->id)->lockForUpdate()->firstOrFail();
             $this->ensure($request->status === 'pending', 'Esta solicitud ya fue resuelta.');
-            $today = now(config('app.business_timezone'))->toDateString();
-            $this->ensure($request->start_date->toDateString() >= $today, 'La fecha de retiro ya pasó. Rechaza esta solicitud y solicita un nuevo período.');
-            $this->ensure(Vehicle::query()->whereKey($vehicle->id)->availableBetween($request->start_date->toDateString(), $request->end_date->toDateString())->exists(), 'El vehículo ya no está disponible para ese período.');
+            $this->ensure($request->start_time !== null && $request->end_time !== null, 'Esta solicitud antigua no tiene horas pactadas. El cliente debe enviar una nueva solicitud.');
+            RentalPeriod::validate([
+                'start_date' => $request->start_date->toDateString(), 'end_date' => $request->end_date->toDateString(),
+                'start_time' => $request->start_time ? substr($request->start_time, 0, 5) : null,
+                'end_time' => $request->end_time ? substr($request->end_time, 0, 5) : null,
+            ]);
+            $this->ensure(Vehicle::query()->whereKey($vehicle->id)->availableBetween($request->start_date->toDateString(), $request->end_date->toDateString(), substr($request->start_time, 0, 5))->exists(), 'El vehículo ya no está disponible para ese período.');
             $rut = Customer::normalizeRut($request->contact_rut);
             $customer = Customer::withTrashed()->whereRaw("UPPER(REPLACE(REPLACE(REPLACE(rut, '.', ''), '-', ''), ' ', '')) = ?", [$rut])->first()
                 ?? Customer::firstOrCreate(['rut' => $rut], ['first_name' => $request->contact_first_name, 'last_name' => $request->contact_last_name,
@@ -37,6 +41,7 @@ class RentalWorkflow
             $rental = Rental::create(['reservation_request_id' => $request->id, 'customer_id' => $customer->id,
                 'vehicle_id' => $vehicle->id, 'created_by_user_id' => $userId,
                 'start_date' => $request->start_date->toDateString(), 'end_date' => $request->end_date->toDateString(),
+                'start_time' => $request->start_time, 'end_time' => $request->end_time,
                 'agreed_daily_rate' => $vehicle->daily_rate, 'discount' => 0, 'status' => 'reserved', 'delivered_at' => null]);
             $request->update(['status' => 'approved', 'resolved_by_user_id' => $userId, 'resolved_at' => now(), 'resolution_source' => 'manual', 'rejection_reason' => null]);
             Mail::to($request->contact_email)->queue(new ReservationRequestStatusMail($request, ReservationRequestStatusMail::APPROVED));

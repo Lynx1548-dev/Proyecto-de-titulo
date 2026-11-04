@@ -7,29 +7,20 @@ use App\Mail\ReservationRequestStatusMail;
 use App\Models\ReservationRequest;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Services\RentalPeriod;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 class ReservationRequestController extends Controller
 {
     public static function selectedPeriod(Request $request): array
     {
-        // These query parameters are protected by the signed route, independently of POST data.
-        return Validator::make($request->query(), [
-            'start_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.now(config('app.business_timezone'))->toDateString()],
-            'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
-        ], [
-            '*.required' => 'Selecciona las fechas en el catálogo.',
-            '*.date_format' => 'Selecciona fechas válidas en el catálogo.',
-            'start_date.after_or_equal' => 'La fecha de retiro ya pasó. Selecciona otro período en el catálogo.',
-            'end_date.after_or_equal' => 'La devolución no puede ser anterior al retiro.',
-        ])->validate();
+        return RentalPeriod::validate($request->query());
     }
 
     public function store(Request $request, Vehicle $vehicle): RedirectResponse
@@ -54,7 +45,7 @@ class ReservationRequestController extends Controller
         DB::transaction(function () use ($vehicle, $period, $contact): void {
             Vehicle::query()->whereKey($vehicle->id)->lockForUpdate()->firstOrFail();
 
-            if (! Vehicle::query()->whereKey($vehicle->id)->availableBetween($period['start_date'], $period['end_date'])->exists()) {
+            if (! Vehicle::query()->whereKey($vehicle->id)->availableBetween($period['start_date'], $period['end_date'], $period['start_time'])->exists()) {
                 throw ValidationException::withMessages(['availability' => 'Este vehículo ya no está disponible en las fechas seleccionadas. Vuelve al catálogo para elegir otro.']);
             }
 
@@ -64,7 +55,8 @@ class ReservationRequestController extends Controller
                 'status' => 'pending',
             ];
             $existing = ReservationRequest::query()->where($identity)
-                ->whereDate('start_date', $period['start_date'])->whereDate('end_date', $period['end_date'])->first();
+                ->whereDate('start_date', $period['start_date'])->whereDate('end_date', $period['end_date'])
+                ->where('start_time', $period['start_time'])->where('end_time', $period['end_time'])->first();
 
             if ($existing) {
                 return;

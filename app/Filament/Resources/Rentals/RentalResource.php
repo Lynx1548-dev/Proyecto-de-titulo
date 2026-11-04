@@ -41,6 +41,9 @@ class RentalResource extends Resource
             TextColumn::make('vehicle.license_plate')->label('Patente')->searchable(),
             TextColumn::make('start_date')->label('Retiro')->date('d/m/Y')->sortable(),
             TextColumn::make('end_date')->label('Devolución')->date('d/m/Y')->sortable(),
+            TextColumn::make('start_time')->label('Hora retiro pactada')->placeholder('Desconocida'),
+            TextColumn::make('end_time')->label('Hora devolución pactada')->placeholder('Desconocida'),
+            TextColumn::make('delivered_at')->label('Entrega real')->dateTime('d/m/Y H:i')->timezone(config('app.business_timezone'))->placeholder('—'),
             TextColumn::make('agreed_daily_rate')->label('Tarifa diaria')->money('CLP'),
             TextColumn::make('status')->label('Estado')->badge()->formatStateUsing(fn (Rental $record) => $record->displayStatus())
                 ->color(fn (Rental $record) => $record->isOverdue() ? 'danger' : match ($record->status) {
