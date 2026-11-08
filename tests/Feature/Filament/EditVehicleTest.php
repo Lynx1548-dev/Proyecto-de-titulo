@@ -20,6 +20,7 @@ use App\Models\VehicleVersion;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
@@ -378,10 +379,11 @@ class EditVehicleTest extends TestCase
         $this->assertSame('2026-10-06', $reservedRental->fresh()->end_date->toDateString());
         $this->assertSame('45000.00', $reservedRental->fresh()->agreed_daily_rate);
 
+        $this->travelTo(now(config('app.business_timezone'))->setDate(2026, 10, 5)->setTime(12, 0));
         $startDate = now(config('app.business_timezone'))->addDays(2)->toDateString();
         $endDate = now(config('app.business_timezone'))->addDays(4)->toDateString();
         $url = URL::temporarySignedRoute('rental.request', now()->addHours(2), [
-            'vehicle' => $vehicle->id, 'start_date' => $startDate, 'end_date' => $endDate,
+            'vehicle' => $vehicle->id, 'start_date' => $startDate, 'end_date' => $endDate, 'start_time' => '09:00', 'end_time' => Carbon::parse($endDate)->isSaturday() ? '14:00' : '18:00',
         ]);
         $this->post($url, [
             'nombre' => 'Ana', 'apellido' => 'Pérez', 'rut' => '12.345.678-9',

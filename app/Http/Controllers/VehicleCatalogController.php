@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Vehicle;
+use App\Services\RentalPeriod;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -19,12 +20,14 @@ class VehicleCatalogController extends Controller
     {
         $today = now(config('app.business_timezone'))->toDateString();
         $filters = array_merge([
-            'pickup_location' => 'Limache', 'start_date' => $today, 'end_date' => $today,
+            'pickup_location' => 'Limache', 'start_date' => $today, 'end_date' => $today, 'start_time' => '', 'end_time' => '',
             'transmission' => '', 'category' => '', 'min_price' => '', 'max_price' => '',
         ], $request->validate([
             'pickup_location' => ['nullable', Rule::in(['Limache'])],
             'start_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.$today],
             'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.($request->input('start_date') ?: $today)],
+            'start_time' => ['nullable', 'date_format:H:i'],
+            'end_time' => ['nullable', 'date_format:H:i'],
             'transmission' => ['nullable', 'string', 'max:50'],
             'category' => ['nullable', 'string', 'max:120'],
             'min_price' => ['nullable', 'numeric', 'min:0'],
@@ -45,14 +48,13 @@ class VehicleCatalogController extends Controller
         $filters['pickup_location'] = $filters['pickup_location'] ?: 'Limache';
         $hasSearched = $request->filled('start_date') && $request->filled('end_date');
         if ($hasSearched) {
-            $request->session()->put('catalog.period', [
-                'start_date' => $filters['start_date'], 'end_date' => $filters['end_date'],
-            ]);
+            $period = RentalPeriod::validate($filters);
+            $request->session()->put('catalog.period', $period);
         } else {
             $request->session()->forget('catalog.period');
         }
         $vehicles = Vehicle::query()->when(! $hasSearched, fn ($query) => $query->whereRaw('1 = 0'))
-            ->availableBetween($filters['start_date'], $filters['end_date'])
+            ->availableBetween($filters['start_date'], $filters['end_date'], $filters['start_time'] ?: null)
             ->with(['vehicleVersion.vehicleModel.brand', 'vehicleVersion.vehicleModel.vehicleCategory'])
             ->when($filters['transmission'], fn ($query, $value) => $query->whereHas('vehicleVersion', fn ($query) => $query->where('transmission', $value)))
             ->when($filters['category'], fn ($query, $value) => $query->whereHas('vehicleVersion.vehicleModel.vehicleCategory', fn ($query) => $query->where('name', $value)))
@@ -62,6 +64,7 @@ class VehicleCatalogController extends Controller
         $vehicles->through(fn (Vehicle $vehicle): array => $this->serializeVehicle($vehicle) + [
             'request_url' => URL::temporarySignedRoute('rental.request', now()->addHours(2), [
                 'vehicle' => $vehicle->id, 'start_date' => $filters['start_date'], 'end_date' => $filters['end_date'],
+                'start_time' => $filters['start_time'], 'end_time' => $filters['end_time'],
             ]),
         ]);
 
@@ -98,7 +101,7 @@ class VehicleCatalogController extends Controller
 
         abort_unless($request->hasValidSignature(), 403);
         $period = ReservationRequestController::selectedPeriod($request);
-        abort_unless(Vehicle::query()->whereKey($vehicle->id)->availableBetween($period['start_date'], $period['end_date'])->exists(), 409, 'El vehículo ya no está disponible. Vuelve al catálogo para elegir otro.');
+        abort_unless(Vehicle::query()->whereKey($vehicle->id)->availableBetween($period['start_date'], $period['end_date'], $period['start_time'])->exists(), 409, 'El vehículo ya no está disponible. Vuelve al catálogo para elegir otro.');
         $vehicle->load(['vehicleVersion.vehicleModel.brand', 'vehicleVersion.vehicleModel.vehicleCategory']);
 
         return Inertia::render('RequestRental', [

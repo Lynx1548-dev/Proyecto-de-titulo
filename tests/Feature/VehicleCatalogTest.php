@@ -74,7 +74,7 @@ class VehicleCatalogTest extends TestCase
         $vehicle = $this->vehicle('SUV', 'Automática');
         $this->vehicle('Hatchback', 'Manual', false);
         $this->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page->where('hasSearched', false)->has('vehicles.data', 0));
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06')->assertOk()->assertInertia(fn (Assert $page) => $page->component('Home')
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00')->assertOk()->assertInertia(fn (Assert $page) => $page->component('Home')
             ->has('vehicles.data', 1)->where('vehicles.data.0.id', $vehicle->id)->where('vehicles.data.0.marca', 'Toyota')
             ->where('vehicles.data.0.tipo', 'SUV')->where('vehicles.data.0.precio', 45000)->where('vehicles.data.0.imagen', null)
             ->where('filterOptions.categories', ['SUV'])->where('filterOptions.transmissions', ['Automática']));
@@ -85,7 +85,7 @@ class VehicleCatalogTest extends TestCase
         $vehicle = $this->vehicle('SUV', 'Automática');
         $this->vehicle('SUV', 'Manual');
         $this->vehicle('Hatchback', 'Automática');
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&transmission=Automática&category=SUV')->assertInertia(fn (Assert $page) => $page
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00&transmission=Automática&category=SUV')->assertInertia(fn (Assert $page) => $page
             ->has('vehicles.data', 1)->where('vehicles.data.0.id', $vehicle->id)->where('filters.category', 'SUV'));
         $this->get('/?category=Van')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 0));
     }
@@ -101,25 +101,25 @@ class VehicleCatalogTest extends TestCase
         $above = $this->vehicle();
         $above->update(['daily_rate' => 45001]);
 
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&min_price=30000&max_price=45000')
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00&min_price=30000&max_price=45000')
             ->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 2)
                 ->where('vehicles.data.0.id', $maximum->id)
                 ->where('vehicles.data.1.id', $minimum->id)
                 ->where('filters.min_price', '30000')
                 ->where('filters.max_price', '45000'));
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&max_price=29999')->assertOk()
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00&max_price=29999')->assertOk()
             ->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1)->where('vehicles.data.0.id', $below->id));
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&min_price=45001')->assertOk()
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00&min_price=45001')->assertOk()
             ->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1)->where('vehicles.data.0.id', $above->id));
     }
 
     public function test_catalog_rejects_invalid_price_ranges(): void
     {
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&min_price=45000&max_price=30000')
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00&min_price=45000&max_price=30000')
             ->assertSessionHasErrors('max_price');
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&min_price=-1')
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00&min_price=-1')
             ->assertSessionHasErrors('min_price');
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&max_price=nope')
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00&max_price=nope')
             ->assertSessionHasErrors('max_price');
     }
 
@@ -131,11 +131,11 @@ class VehicleCatalogTest extends TestCase
             'id', 'marca', 'modelo', 'tipo', 'categoria', 'anio', 'combustible', 'transmision',
             'pasajeros', 'precio', 'maletas', 'imagen', 'request_url',
         ];
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06')->assertOk()->assertInertia(fn (Assert $page) => $page
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00')->assertOk()->assertInertia(fn (Assert $page) => $page
             ->has('vehicles.data', 9)->where('vehicles.total', 11)->where('vehicles.per_page', 9)->where('vehicles.current_page', 1)
             ->where('vehicles.data', fn (Collection $vehicles): bool => $vehicles->pluck('id')->all() === array_slice($expectedIds, 0, 9))
             ->where('vehicles.data.0', fn (Collection $vehicle): bool => $vehicle->keys()->all() === $publicFields));
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&page=2')->assertOk()->assertInertia(fn (Assert $page) => $page
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00&page=2')->assertOk()->assertInertia(fn (Assert $page) => $page
             ->has('vehicles.data', 2)->where('vehicles.current_page', 2)
             ->where('vehicles.data', fn (Collection $vehicles): bool => $vehicles->pluck('id')->all() === array_slice($expectedIds, 9)));
     }
@@ -147,10 +147,10 @@ class VehicleCatalogTest extends TestCase
         }
         $this->vehicle('SUV', 'Manual');
 
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06&transmission=Autom%C3%A1tica&category=SUV&min_price=30000&max_price=45000&page=2')
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00&transmission=Autom%C3%A1tica&category=SUV&min_price=30000&max_price=45000&page=2')
             ->assertOk()->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1)
             ->where('vehicles.total', 10)->where('vehicles.current_page', 2)
-            ->where('filters.start_date', '2026-10-04')->where('filters.end_date', '2026-10-06')
+            ->where('filters.start_date', '2026-10-02')->where('filters.end_date', '2026-10-06')
             ->where('filters.transmission', 'Automática')->where('filters.category', 'SUV')
             ->where('filters.min_price', '30000')->where('filters.max_price', '45000')
             ->where('vehicles.links', function (Collection $links): bool {
@@ -159,8 +159,10 @@ class VehicleCatalogTest extends TestCase
                 return $urls->isNotEmpty() && $urls->every(function (string $url): bool {
                     parse_str(parse_url($url, PHP_URL_QUERY) ?? '', $query);
 
-                    return ($query['start_date'] ?? null) === '2026-10-04'
+                    return ($query['start_date'] ?? null) === '2026-10-02'
                         && ($query['end_date'] ?? null) === '2026-10-06'
+                        && ($query['start_time'] ?? null) === '09:00'
+                        && ($query['end_time'] ?? null) === '18:00'
                         && ($query['transmission'] ?? null) === 'Automática'
                         && ($query['category'] ?? null) === 'SUV'
                         && ($query['min_price'] ?? null) === '30000'
@@ -179,7 +181,7 @@ class VehicleCatalogTest extends TestCase
             $queries[] = $query->sql;
         });
 
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 9));
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 9));
 
         $this->assertLessThanOrEqual(8, count($queries));
     }
@@ -191,8 +193,8 @@ class VehicleCatalogTest extends TestCase
             $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => $status]);
         }
         $available = $this->vehicle();
-        $this->rental(['vehicle_id' => $available->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-03', 'status' => 'reserved']);
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 3));
+        $this->rental(['vehicle_id' => $available->id, 'start_date' => '2026-10-06', 'end_date' => '2026-10-07', 'status' => 'reserved']);
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-05&start_time=09:00&end_time=18:00')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 3));
     }
 
     public function test_maintenance_blocks_from_scheduled_date_and_until_explicit_completion(): void
@@ -221,7 +223,7 @@ class VehicleCatalogTest extends TestCase
     {
         $vehicle = $this->vehicle(active: false);
         $maintenance = $this->maintenance(['vehicle_id' => $vehicle->id, 'status' => 'in_progress']);
-        $catalogUrl = '/?start_date=2026-10-10&end_date=2026-10-12';
+        $catalogUrl = '/?start_date=2026-10-13&end_date=2026-10-14&start_time=09:00&end_time=18:00';
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
 
@@ -250,7 +252,8 @@ class VehicleCatalogTest extends TestCase
         ] as [$instant, $today]) {
             $this->travelTo(Carbon::parse($instant));
             $this->get('/')->assertInertia(fn (Assert $page) => $page->where('today', $today)->where('filters.start_date', $today));
-            $this->get('/?start_date='.$today.'&end_date='.$today)->assertSessionHasNoErrors();
+            $period = '/?start_date='.$today.'&end_date='.$today.'&start_time=09:00&end_time=14:00';
+            $this->get($period)->assertSessionHasErrors();
             $yesterday = Carbon::parse($today)->subDay()->toDateString();
             $this->get('/?start_date='.$yesterday.'&end_date='.$yesterday)->assertSessionHasErrors('start_date');
         }
@@ -268,7 +271,7 @@ class VehicleCatalogTest extends TestCase
         $vehicle = $this->vehicle();
         $url = $this->requestUrl($vehicle->id);
         $this->get($url)->assertInertia(fn (Assert $page) => $page->component('RequestRental')->where('vehicle.id', $vehicle->id)
-            ->where('period.start_date', '2026-10-04')->where('period.end_date', '2026-10-06')->where('days', 2));
+            ->where('period.start_date', '2026-10-02')->where('period.end_date', '2026-10-06')->where('period.start_time', '13:00')->where('period.end_time', '18:00')->where('days', 4));
         $vehicle->update(['is_active' => false]);
         $this->get($url)->assertNotFound();
         $this->get($this->requestUrl(9999))->assertNotFound();
@@ -294,7 +297,7 @@ class VehicleCatalogTest extends TestCase
         $this->assertDatabaseHas('reservation_requests', [
             'vehicle_id' => $vehicle->id, 'contact_first_name' => 'Ana', 'contact_last_name' => 'Pérez',
             'contact_email' => 'ana@example.com', 'contact_phone' => '+56 9 1234 5678',
-            'contact_rut' => '123456789', 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'pending',
+            'contact_rut' => '123456789', 'start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00', 'status' => 'pending',
             'resolved_by_user_id' => null, 'resolved_at' => null,
             'contact_address' => 'Av. República 123, Limache',
         ]);
@@ -314,7 +317,7 @@ class VehicleCatalogTest extends TestCase
             $mail->assertHasSubject('Solicitud de arriendo recibida');
             $mail->assertSeeInText('Solicitud recibida');
             $mail->assertSeeInText($vehicle->license_plate);
-            $mail->assertSeeInText('04/10/2026');
+            $mail->assertSeeInText('02/10/2026');
 
             return $mail->event === ReservationRequestStatusMail::RECEIVED;
         });
@@ -455,8 +458,11 @@ class VehicleCatalogTest extends TestCase
         $reservation = ReservationRequest::firstOrFail();
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->create());
-        Livewire::test(ListReservationRequests::class)->assertSuccessful()->assertCanSeeTableRecords([$reservation])->assertSee('Pendiente');
-        Livewire::test(ViewReservationRequest::class, ['record' => $reservation->id])->assertSuccessful()->assertSee('ana@example.com')->assertSee('04/10/2026')->assertSee('Av. República 123, Limache');
+        Livewire::test(ListReservationRequests::class)->assertSuccessful()->assertCanSeeTableRecords([$reservation])
+            ->assertSee('Pendiente')->assertSee('13:00:00')->assertSee('18:00:00');
+        Livewire::test(ViewReservationRequest::class, ['record' => $reservation->id])->assertSuccessful()
+            ->assertSee('ana@example.com')->assertSee('02/10/2026')->assertSee('Av. República 123, Limache')
+            ->assertSee('Hora de retiro pactada')->assertSee('Hora de devolución pactada')->assertSee('13:00:00')->assertSee('18:00:00');
     }
 
     public function test_request_dates_display_chilean_time_but_keep_calendar_dates_unchanged(): void
@@ -492,10 +498,10 @@ class VehicleCatalogTest extends TestCase
     public function test_unsigned_request_link_recovers_the_period_selected_on_home(): void
     {
         $vehicle = $this->vehicle();
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06')->assertOk();
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00')->assertOk();
         $response = $this->get('/solicitud/'.$vehicle->id.'?start_date=2026-12-01&end_date=2026-12-10')->assertRedirect();
         $this->get($response->headers->get('Location'))->assertOk()->assertInertia(fn (Assert $page) => $page->component('RequestRental')
-            ->where('period.start_date', '2026-10-04')->where('period.end_date', '2026-10-06'));
+            ->where('period.start_date', '2026-10-02')->where('period.end_date', '2026-10-06'));
     }
 
     public function test_unsigned_request_without_selected_dates_returns_to_home(): void
@@ -521,6 +527,10 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame($customer->id, $rental->customer_id);
         $this->assertSame($user->id, $rental->created_by_user_id);
         $this->assertSame('45000.00', $rental->agreed_daily_rate);
+        $this->assertSame('13:00:00', $rental->fresh()->getRawOriginal('start_time'));
+        $this->assertSame('14:00:00', $rental->fresh()->getRawOriginal('end_time'));
+        Livewire::test(ListRentals::class)->assertCanSeeTableRecords([$rental])
+            ->assertSee('Hora retiro pactada')->assertSee('Hora devolución pactada')->assertSee('13:00:00')->assertSee('14:00:00');
         $this->assertSame('approved', $request->fresh()->status);
         $this->assertDatabaseHas('activity_logs', [
             'subject_type' => 'ReservationRequest', 'subject_id' => $request->id, 'action' => 'updated',
@@ -736,7 +746,7 @@ class VehicleCatalogTest extends TestCase
             app(RentalWorkflow::class)->approve($request, User::factory()->create()->id);
             $this->fail('A request with a past pickup date cannot be approved.');
         } catch (ValidationException $exception) {
-            $this->assertSame('La fecha de retiro ya pasó. Rechaza esta solicitud y solicita un nuevo período.', $exception->errors()['workflow'][0]);
+            $this->assertSame('El retiro debe ser en el futuro.', $exception->errors()['start_time'][0]);
         }
 
         $this->assertSame('pending', $request->fresh()->status);
@@ -797,7 +807,7 @@ class VehicleCatalogTest extends TestCase
         Mail::assertNotQueued(RentalCancelledMail::class);
         Livewire::test(ListRentals::class)->assertCanNotSeeTableRecords([$rental]);
         Livewire::test(RentalHistory::class)->assertCanSeeTableRecords([$rental]);
-        $this->assertTrue(Vehicle::query()->whereKey($request->vehicle_id)->availableBetween('2026-10-04', '2026-10-05')->exists());
+        $this->assertTrue(Vehicle::query()->whereKey($request->vehicle_id)->availableBetween('2026-10-05', '2026-10-06')->exists());
     }
 
     public function test_overdue_reservation_cancellation_emails_associated_customer_once_and_releases_vehicle(): void
@@ -810,11 +820,11 @@ class VehicleCatalogTest extends TestCase
         $this->travel(2)->days();
 
         $this->assertTrue($rental->fresh()->isOverdue());
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 0));
+        $this->get('/?start_date=2026-10-06&end_date=2026-10-07&start_time=09:00&end_time=18:00')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 0));
         $workflow->closeReservation($rental);
 
         $this->assertSame('cancelled', $rental->fresh()->status);
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-05')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1));
+        $this->get('/?start_date=2026-10-06&end_date=2026-10-07&start_time=09:00&end_time=18:00')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1));
         Mail::assertQueued(RentalCancelledMail::class, function (RentalCancelledMail $mail): bool {
             $mail->assertTo('cliente-cancelado@example.com');
             $mail->assertHasSubject('Reserva cancelada por falta de retiro');
@@ -897,9 +907,15 @@ class VehicleCatalogTest extends TestCase
     {
         $request = $this->pendingRequest('2026-11-01', '2026-11-02');
         $this->rental(['vehicle_id' => $request->vehicle_id, 'start_date' => '2026-11-01', 'end_date' => '2026-11-02', 'status' => 'reserved']);
-        foreach ([['2026-10-04', '2026-10-06', 1], ['2026-10-31', '2026-11-01', 1], ['2026-11-01', '2026-11-02', 0], ['2026-11-02', '2026-11-03', 1], ['2026-11-03', '2026-11-05', 1]] as [$start, $end, $count]) {
-            $this->get('/?start_date='.$start.'&end_date='.$end)->assertInertia(fn (Assert $page) => $page->has('vehicles.data', $count));
-        }
+        $vehicle = $request->vehicle;
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00')
+            ->assertInertia(fn (Assert $page) => $page->where('vehicles.data.0.id', $vehicle->id));
+        $this->get('/?start_date=2026-10-30&end_date=2026-11-02&start_time=09:00&end_time=18:00')
+            ->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 0));
+        $this->get('/?start_date=2026-11-02&end_date=2026-11-03&start_time=09:00&end_time=18:00')
+            ->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 0));
+        $this->get('/?start_date=2026-11-03&end_date=2026-11-05&start_time=09:00&end_time=18:00')
+            ->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1));
     }
 
     public function test_single_day_rentals_block_only_their_calendar_day(): void
@@ -929,26 +945,22 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame('reserved', $rental->fresh()->status);
     }
 
-    public function test_request_and_approval_allow_a_rental_to_begin_on_the_previous_return_date(): void
+    public function test_request_cannot_start_on_an_existing_rental_return_date(): void
     {
         $vehicle = $this->vehicle();
         $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-03', 'status' => 'reserved']);
         $url = URL::temporarySignedRoute('rental.request', now()->addHours(2), [
-            'vehicle' => $vehicle->id, 'start_date' => '2026-10-03', 'end_date' => '2026-10-05',
+            'vehicle' => $vehicle->id, 'start_date' => '2026-10-03', 'end_date' => '2026-10-05', 'start_time' => '09:00', 'end_time' => '18:00',
         ]);
 
-        $this->post($url, $this->contact())->assertRedirect();
-        $request = ReservationRequest::firstOrFail();
-        $rental = app(RentalWorkflow::class)->approve($request, User::factory()->create()->id);
-
-        $this->assertSame('reserved', $rental->fresh()->status);
-        $this->assertSame('2026-10-03', $rental->fresh()->start_date->toDateString());
+        $this->post($url, $this->contact())->assertSessionHasErrors('availability');
+        $this->assertDatabaseCount('reservation_requests', 0);
     }
 
     public function test_pending_requests_do_not_block_dates(): void
     {
         $this->pendingRequest();
-        $this->get('/?start_date=2026-10-04&end_date=2026-10-06')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1));
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00')->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1));
     }
 
     public function test_vehicle_states_reflect_rentals_and_maintenance_without_blocking_other_ranges(): void
@@ -1374,16 +1386,16 @@ class VehicleCatalogTest extends TestCase
         ]);
     }
 
-    private function pendingRequest(string $start = '2026-10-04', string $end = '2026-10-06'): ReservationRequest
+    private function pendingRequest(string $start = '2026-10-02', string $end = '2026-10-06'): ReservationRequest
     {
         return ReservationRequest::create(['vehicle_id' => $this->vehicle()->id, 'contact_first_name' => 'Ana', 'contact_last_name' => 'Pérez',
             'contact_rut' => '123456789', 'contact_email' => 'ana@example.com', 'contact_phone' => '+56 9 1234 5678',
-            'start_date' => $start, 'end_date' => $end, 'status' => 'pending']);
+            'start_date' => $start, 'end_date' => $end, 'start_time' => '13:00', 'end_time' => Carbon::parse($end)->isSaturday() ? '14:00' : '18:00', 'status' => 'pending']);
     }
 
     private function requestUrl(int $vehicleId): string
     {
-        return URL::temporarySignedRoute('rental.request', now()->addHours(2), ['vehicle' => $vehicleId, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06']);
+        return URL::temporarySignedRoute('rental.request', now()->addHours(2), ['vehicle' => $vehicleId, 'start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00']);
     }
 
     private function contact(): array

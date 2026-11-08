@@ -82,9 +82,9 @@ class WorkflowConcurrencyTest extends TestCase
             'vehicles',
         );
 
-        $this->assertSame([['outcome' => 'reserved', 'mails' => 1], ['outcome' => 'reserved', 'mails' => 1]], $results);
-        $this->assertDatabaseCount('rentals', 2);
-        $this->assertSame('approved', $second->fresh()->status);
+        $this->assertSame([['outcome' => 'reserved', 'mails' => 1], ['outcome' => 'validation', 'mails' => 0]], $results);
+        $this->assertDatabaseCount('rentals', 1);
+        $this->assertSame('pending', $second->fresh()->status);
     }
 
     public function test_approval_winning_before_concurrent_scheduling_keeps_maintenance_pending(): void
@@ -325,9 +325,9 @@ class WorkflowConcurrencyTest extends TestCase
         return json_decode($line, true, flags: JSON_THROW_ON_ERROR);
     }
 
-    private function pendingRequest(Vehicle $vehicle, string $start = '2026-10-04', string $end = '2026-10-06'): ReservationRequest
+    private function pendingRequest(Vehicle $vehicle, string $start = '2026-10-02', string $end = '2026-10-06'): ReservationRequest
     {
-        $request = ReservationRequest::create(['vehicle_id' => $vehicle->id, 'contact_first_name' => 'Ana', 'contact_last_name' => 'Pérez', 'contact_rut' => '123456789', 'contact_email' => 'ana@example.test', 'contact_phone' => '+56 9 1234 5678', 'start_date' => $start, 'end_date' => $end, 'status' => 'pending']);
+        $request = ReservationRequest::create(['vehicle_id' => $vehicle->id, 'contact_first_name' => 'Ana', 'contact_last_name' => 'Pérez', 'contact_rut' => '123456789', 'contact_email' => 'ana@example.test', 'contact_phone' => '+56 9 1234 5678', 'start_date' => $start, 'end_date' => $end, 'start_time' => '09:00', 'end_time' => '18:00', 'status' => 'pending']);
         $request->created_at = now()->subHours(25);
         $request->save();
 

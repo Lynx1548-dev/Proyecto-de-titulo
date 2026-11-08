@@ -322,7 +322,7 @@ rsync -a \
     "$project_root/vendor/" "$scratch/app/vendor/"
 if [[ "$run_js_tests" == 'true' ]]; then
     rsync -a --safe-links "$project_root/node_modules/" "$scratch/app/node_modules/"
-    mkdir -p "$scratch/app/node_modules/.vite-temp"
+    mkdir -p "$scratch/app/node_modules/.vite-temp" "$scratch/app/coverage"
 fi
 
 : > "$scratch/app/.env"
@@ -426,6 +426,7 @@ php_container_args=(
 )
 if [[ "$run_js_tests" == 'true' ]]; then
     php_container_args+=(--tmpfs /app/node_modules/.vite-temp:rw,nosuid,nodev,noexec,size=16m,mode=1777)
+    php_container_args+=(--tmpfs /app/coverage:rw,nosuid,nodev,noexec,size=32m,mode=1777)
 fi
 php_container_args+=(--entrypoint /bin/sh "$php_image_id" -c 'sleep 2147483647')
 docker_in_vm "${php_container_args[@]}" >/dev/null
@@ -452,6 +453,10 @@ php_fsize="$(docker_in_vm inspect --format '{{range .HostConfig.Ulimits}}{{if eq
 [[ "$pg_privileged" == 'false' && "$php_privileged" == 'false' ]] || fail 'Un contenedor tiene privilegios inesperados.'
 [[ "$pg_rootfs_readonly" == 'true' && "$php_rootfs_readonly" == 'true' ]] || fail 'La raíz de un contenedor no está montada como solo lectura.'
 [[ "$php_app_mount_rw" == 'false' ]] || fail 'El código PHP no está montado como solo lectura.'
+if [[ "$run_js_tests" == 'true' ]]; then
+    docker_in_vm exec --user 65532:65532 "$php_container" /bin/sh -c \
+        'test -d /app/coverage && test -w /app/coverage' || fail 'La ruta de cobertura JavaScript no es escribible en el contenedor aislado.'
+fi
 [[ "$pg_fsize" == "$max_file_size_bytes:$max_file_size_bytes" && \
     "$php_fsize" == "$max_file_size_bytes:$max_file_size_bytes" ]] || fail 'El límite de tamaño de archivo no coincide con el máximo configurado.'
 
