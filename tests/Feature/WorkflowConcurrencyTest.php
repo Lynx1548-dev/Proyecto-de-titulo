@@ -130,6 +130,41 @@ class WorkflowConcurrencyTest extends TestCase
         $this->assertSame('pending', $request->fresh()->status);
     }
 
+    public function test_concurrent_due_scheduling_on_different_vehicles_does_not_deadlock(): void
+    {
+        $user = User::factory()->create();
+        $firstVehicle = $this->vehicle();
+        $secondVehicle = $firstVehicle->replicate();
+        $secondVehicle->license_plate = 'RACE13';
+        $secondVehicle->save();
+        Maintenance::create(['vehicle_id' => $firstVehicle->id, 'user_id' => $user->id, 'title' => 'Pendiente A', 'due_on' => '2026-10-01', 'status' => 'scheduled']);
+        Maintenance::create(['vehicle_id' => $secondVehicle->id, 'user_id' => $user->id, 'title' => 'Pendiente B', 'due_on' => '2026-10-01', 'status' => 'scheduled']);
+        $scheduleFirst = function () use ($firstVehicle, $user): string {
+            app(VehicleMaintenance::class)->schedule($user->id, ['vehicle_id' => $firstVehicle->id, 'title' => 'Nueva A', 'due_on' => '2026-10-01']);
+
+            return 'scheduled';
+        };
+        $scheduleSecond = function () use ($secondVehicle, $user): string {
+            app(VehicleMaintenance::class)->schedule($user->id, ['vehicle_id' => $secondVehicle->id, 'title' => 'Nueva B', 'due_on' => '2026-10-01']);
+
+            return 'scheduled';
+        };
+
+        $firstWorker = $this->spawnWorker($scheduleFirst, barrierQuery: 'insert into "maintenances"');
+        $this->assertSame('inserted', $this->receive($firstWorker['stream'])['event']);
+        $secondWorker = $this->spawnWorker($scheduleSecond, barrierQuery: 'insert into "maintenances"');
+        $this->assertSame('inserted', $this->receive($secondWorker['stream'])['event']);
+        fwrite($firstWorker['stream'], "release\n");
+        fwrite($secondWorker['stream'], "release\n");
+
+        $results = [$this->finishWorker($firstWorker), $this->finishWorker($secondWorker)];
+
+        $this->assertSame([['outcome' => 'scheduled', 'mails' => 0], ['outcome' => 'scheduled', 'mails' => 0]], $results);
+        $this->assertDatabaseCount('maintenances', 4);
+        $this->assertSame(2, Maintenance::query()->where('status', 'in_progress')->count());
+        $this->assertSame(2, Maintenance::query()->where('status', 'scheduled')->count());
+    }
+
     public function test_concurrent_due_activations_activate_a_scheduled_maintenance_only_once(): void
     {
         $vehicle = $this->vehicle();
@@ -191,7 +226,7 @@ class WorkflowConcurrencyTest extends TestCase
     }
 
     /** @return array{pid: int, stream: resource, backend: int} */
-    private function spawnWorker(Closure $operation, ?string $lockTable = null): array
+    private function spawnWorker(Closure $operation, ?string $lockTable = null, ?string $barrierQuery = null): array
     {
         DB::disconnect();
         $sockets = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
@@ -210,12 +245,14 @@ class WorkflowConcurrencyTest extends TestCase
                 DB::purge();
                 DB::statement("SET statement_timeout = '10s'");
                 $this->send($stream, ['event' => 'ready', 'backend' => DB::selectOne('SELECT pg_backend_pid() AS pid')->pid]);
-                if ($lockTable !== null) {
+                if ($lockTable !== null || $barrierQuery !== null) {
                     $held = false;
-                    DB::listen(function (QueryExecuted $query) use ($stream, $lockTable, &$held): void {
-                        if (! $held && str_contains($query->sql, 'from "'.$lockTable.'"') && str_contains($query->sql, 'for update')) {
+                    DB::listen(function (QueryExecuted $query) use ($stream, $lockTable, $barrierQuery, &$held): void {
+                        $matchesLock = $lockTable !== null && str_contains($query->sql, 'from "'.$lockTable.'"') && str_contains($query->sql, 'for update');
+                        $matchesBarrier = $barrierQuery !== null && str_contains($query->sql, $barrierQuery);
+                        if (! $held && ($matchesLock || $matchesBarrier)) {
                             $held = true;
-                            $this->send($stream, ['event' => 'locked']);
+                            $this->send($stream, ['event' => $matchesBarrier ? 'inserted' : 'locked']);
                             if (trim((string) fgets($stream)) !== 'release') {
                                 throw new RuntimeException('Concurrency barrier was not released.');
                             }

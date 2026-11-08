@@ -84,7 +84,7 @@ class VehicleMaintenance
                 throw ValidationException::withMessages(['maintenance' => 'No puedes programar mantenimientos para un vehículo desactivado.']);
             }
             Maintenance::create(['vehicle_id' => $vehicle->id, 'user_id' => $userId, 'title' => $data['title'], 'description' => $data['description'] ?? null, 'due_on' => $data['due_on'], 'status' => 'scheduled']);
-            $this->activateDue();
+            DB::afterCommit(fn () => $this->activateDue());
         });
     }
 
