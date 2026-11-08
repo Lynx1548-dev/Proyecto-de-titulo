@@ -63,19 +63,19 @@ class CreateVehicle extends CreateRecord
         unset($data['is_disabled']);
         // Buscar o crear la marca
         $brand = Brand::firstOrCreate([
-            'name' => $data['brand'],
+            'name' => trim($data['brand']),
         ]);
 
         // Buscar o crear la categoría
         $category = VehicleCategory::firstOrCreate([
-            'name' => $data['category'],
+            'name' => trim($data['category']),
         ]);
 
         // Buscar o crear el modelo
         $vehicleModel = VehicleModel::firstOrCreate(
             [
                 'brand_id' => $brand->id,
-                'name' => $data['model'],
+                'name' => trim($data['model']),
             ],
             [
                 'vehicle_category_id' => $category->id,
@@ -88,28 +88,13 @@ class CreateVehicle extends CreateRecord
             ]);
         }
 
-        // Crear un nombre para la versión
-        $versionName = sprintf(
-            '%s - %s - %s pasajeros - %s maletas',
-            $data['transmission'],
-            $data['fuel_type'],
-            $data['passenger_capacity'],
-            $data['luggage_capacity']
-        );
-
-        // Buscar o crear la versión
-        $version = VehicleVersion::firstOrCreate(
-            [
-                'vehicle_model_id' => $vehicleModel->id,
-                'name' => $versionName,
-            ],
-            [
-                'transmission' => $data['transmission'],
-                'fuel_type' => $data['fuel_type'],
-                'passenger_capacity' => $data['passenger_capacity'],
-                'luggage_capacity' => $data['luggage_capacity'],
-            ]
-        );
+        $version = VehicleVersion::firstOrCreateForSpecifications([
+            'vehicle_model_id' => $vehicleModel->id,
+            'transmission' => $data['transmission'],
+            'fuel_type' => $data['fuel_type'],
+            'passenger_capacity' => $data['passenger_capacity'],
+            'luggage_capacity' => $data['luggage_capacity'],
+        ]);
 
         // Conectar el vehículo con la versión
         $data['vehicle_version_id'] = $version->id;

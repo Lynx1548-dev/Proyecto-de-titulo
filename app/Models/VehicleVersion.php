@@ -25,6 +25,29 @@ class VehicleVersion extends Model
         ];
     }
 
+    /**
+     * @param  array{vehicle_model_id: int, transmission: string, fuel_type: string, passenger_capacity: int|string, luggage_capacity: int|string|null}  $specifications
+     */
+    public static function firstOrCreateForSpecifications(array $specifications): self
+    {
+        $specifications = [
+            'vehicle_model_id' => $specifications['vehicle_model_id'],
+            'transmission' => trim($specifications['transmission']),
+            'fuel_type' => trim($specifications['fuel_type']),
+            'passenger_capacity' => (int) $specifications['passenger_capacity'],
+            'luggage_capacity' => filled($specifications['luggage_capacity']) ? (int) $specifications['luggage_capacity'] : null,
+        ];
+        $name = sprintf(
+            '%s - %s - %d pasajeros - %s maletas',
+            $specifications['transmission'],
+            $specifications['fuel_type'],
+            $specifications['passenger_capacity'],
+            $specifications['luggage_capacity'] ?? 'sin especificar',
+        );
+
+        return self::query()->firstOrCreate($specifications, ['name' => $name]);
+    }
+
     public function vehicleModel(): BelongsTo
     {
         return $this->belongsTo(VehicleModel::class);

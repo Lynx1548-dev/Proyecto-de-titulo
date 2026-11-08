@@ -89,6 +89,39 @@ class EditVehicleTest extends TestCase
         $this->assertDatabaseMissing('vehicle_categories', ['name' => 'SUV']);
     }
 
+    public function test_vehicle_creation_reuses_version_created_by_edit_with_unspecified_luggage_capacity(): void
+    {
+        Storage::fake('public');
+        $firstImage = UploadedFile::fake()->image('first-vehicle.jpg');
+
+        Livewire::test(CreateVehicle::class)
+            ->fillForm($this->vehicleCreateForm($firstImage))
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $firstVehicle = Vehicle::query()->where('license_plate', 'ZXCV12')->firstOrFail();
+        Livewire::test(EditVehicle::class, ['record' => $firstVehicle->id])
+            ->fillForm(['luggage_capacity' => null])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $version = $firstVehicle->fresh()->vehicleVersion;
+        $secondImage = UploadedFile::fake()->image('second-vehicle.jpg');
+        Livewire::test(CreateVehicle::class)
+            ->fillForm(array_replace($this->vehicleCreateForm($secondImage), [
+                'license_plate' => 'ZXCV13',
+                'luggage_capacity' => null,
+            ]))
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $secondVehicle = Vehicle::query()->where('license_plate', 'ZXCV13')->firstOrFail();
+
+        $this->assertSame('Manual - Gasolina - 5 pasajeros - sin especificar maletas', $version->name);
+        $this->assertSame($version->id, $secondVehicle->vehicle_version_id);
+        $this->assertSame(2, VehicleVersion::query()->count());
+    }
+
     public function test_vehicle_created_in_filament_opens_and_saves_unchanged(): void
     {
         $this->freezeTime();

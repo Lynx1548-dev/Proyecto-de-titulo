@@ -57,7 +57,7 @@ class EditVehicle extends EditRecord
         $data['is_active'] = ! ($data['is_disabled'] ?? false);
         unset($data['is_disabled']);
         $brand = Brand::firstOrCreate(['name' => trim($data['brand'])]);
-        $category = VehicleCategory::firstOrCreate(['name' => $data['category']]);
+        $category = VehicleCategory::firstOrCreate(['name' => trim($data['category'])]);
         $model = VehicleModel::firstOrCreate([
             'brand_id' => $brand->id,
             'name' => trim($data['model']),
@@ -71,27 +71,13 @@ class EditVehicle extends EditRecord
             ]);
         }
 
-        $specifications = [
+        $version = VehicleVersion::firstOrCreateForSpecifications([
             'vehicle_model_id' => $model->id,
             'transmission' => $data['transmission'],
             'fuel_type' => $data['fuel_type'],
-            'passenger_capacity' => (int) $data['passenger_capacity'],
-            'luggage_capacity' => filled($data['luggage_capacity']) ? (int) $data['luggage_capacity'] : null,
-        ];
-
-        $version = VehicleVersion::query()->where($specifications)->first();
-
-        if (! $version) {
-            $version = VehicleVersion::create($specifications + [
-                'name' => sprintf(
-                    '%s - %s - %s pasajeros - %s maletas',
-                    $data['transmission'],
-                    $data['fuel_type'],
-                    $data['passenger_capacity'],
-                    $specifications['luggage_capacity'] ?? 'sin especificar',
-                ),
-            ]);
-        }
+            'passenger_capacity' => $data['passenger_capacity'],
+            'luggage_capacity' => $data['luggage_capacity'],
+        ]);
 
         $data['vehicle_version_id'] = $version->id;
         unset($data['brand'], $data['model'], $data['category'], $data['transmission'], $data['fuel_type'], $data['passenger_capacity'], $data['luggage_capacity']);
