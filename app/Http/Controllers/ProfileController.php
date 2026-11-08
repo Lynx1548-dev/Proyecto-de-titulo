@@ -3,10 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Models\CustomerObservation;
+use App\Models\Maintenance;
+use App\Models\Rental;
+use App\Models\ReservationRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
+use Illuminate\Validation\ValidationException;
 
 class ProfileController extends Controller
 {
@@ -37,9 +43,24 @@ class ProfileController extends Controller
 
         $user = $request->user();
 
-        Auth::logout();
+        DB::transaction(function () use ($user): void {
+            $user->newQuery()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
 
-        $user->delete();
+            if (
+                Rental::query()->where('created_by_user_id', $user->id)->exists()
+                || Maintenance::query()->where('user_id', $user->id)->exists()
+                || DB::table('rental_charges')->where('user_id', $user->id)->exists()
+                || CustomerObservation::query()->where('user_id', $user->id)->exists()
+                || ReservationRequest::query()->where('resolved_by_user_id', $user->id)->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'password' => 'No puedes eliminar tu cuenta mientras tenga registros asociados.',
+                ]);
+            }
+
+            Auth::logout();
+            $user->delete();
+        });
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();

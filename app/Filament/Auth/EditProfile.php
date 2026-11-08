@@ -9,6 +9,11 @@ use SensitiveParameter;
 
 class EditProfile extends BaseEditProfile
 {
+    protected function getNameFormComponent(): Component
+    {
+        return parent::getNameFormComponent()->maxLength(150);
+    }
+
     protected function getEmailFormComponent(): Component
     {
         return parent::getEmailFormComponent()->rule('lowercase');
