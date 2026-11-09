@@ -15,6 +15,7 @@ use App\Filament\Resources\Vehicles\Pages\EditVehicle;
 use App\Filament\Widgets\Reports\CategoryRentalsChart;
 use App\Filament\Widgets\Reports\VehicleRentalsChart;
 use App\Mail\RentalCancelledMail;
+use App\Mail\RentalCustomerCancellationMail;
 use App\Mail\RentalStartedMail;
 use App\Mail\ReservationRequestStatusMail;
 use App\Models\ActivityLog;
@@ -31,6 +32,7 @@ use App\Models\VehicleVersion;
 use App\Services\MonthlyRentalReport;
 use App\Services\RentalWorkflow;
 use App\Services\VehicleMaintenance;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Notifications\Livewire\DatabaseNotifications;
 use Illuminate\Database\Events\QueryExecuted;
@@ -857,6 +859,136 @@ class VehicleCatalogTest extends TestCase
 
         $this->assertSame('reserved', $rental->fresh()->status);
         Mail::assertNotQueued(RentalCancelledMail::class);
+    }
+
+    public function test_staff_records_customer_requested_cancellation_and_emails_associated_customer(): void
+    {
+        $customer = Customer::create(['rut' => '234567890', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'solicitud@example.test']);
+        $rental = $this->rental(['customer_id' => $customer->id, 'vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-02', 'end_date' => '2026-10-04', 'status' => 'reserved']);
+        $user = User::factory()->create();
+        $reason = 'Cliente solicitó cancelar por cambio de planes. <script>alert(1)</script>';
+        Mail::fake();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+
+        Livewire::test(ListRentals::class)
+            ->assertActionVisible(TestAction::make('cancelBeforePickup')->table($rental))
+            ->callTableAction('cancelBeforePickup', $rental, ['reason' => $reason])
+            ->assertHasNoActionErrors();
+
+        $cancelled = $rental->fresh();
+        $this->assertDatabaseHas('rentals', [
+            'id' => $rental->id,
+            'status' => 'cancelled',
+            'cancellation_reason' => $reason,
+            'cancelled_by_user_id' => $user->id,
+        ]);
+        $this->assertNotNull($cancelled->cancelled_at);
+        $this->assertSame(now()->timestamp, $cancelled->cancelled_at->timestamp);
+        $entry = ActivityLog::query()->where('subject_type', 'Rental')->where('subject_id', $rental->id)->where('action', 'updated')->sole();
+        $this->assertSame($user->id, $entry->actor_id);
+        Livewire::test(RentalHistory::class)->assertCanSeeTableRecords([$cancelled])
+            ->assertSee('Motivo de cancelación')->assertSee('Cliente solicitó cancelar por cambio de planes.')
+            ->assertSee('Cancelado por')->assertSee($user->name)->assertSee('Cancelado el');
+        Mail::assertQueued(RentalCustomerCancellationMail::class, function (RentalCustomerCancellationMail $mail): bool {
+            $mail->assertTo('solicitud@example.test');
+            $mail->assertHasSubject('Reserva cancelada a solicitud del cliente');
+            $mail->assertSeeInText('Cliente solicitó cancelar por cambio de planes.');
+            $this->assertStringNotContainsString('<script>alert(1)</script>', $mail->render());
+
+            return true;
+        });
+        Mail::assertNotQueued(RentalCancelledMail::class);
+    }
+
+    public function test_customer_requested_cancellation_requires_a_reason(): void
+    {
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-02', 'end_date' => '2026-10-04', 'status' => 'reserved']);
+        Mail::fake();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(ListRentals::class)
+            ->callTableAction('cancelBeforePickup', $rental, ['reason' => ''])
+            ->assertHasActionErrors(['reason' => 'required']);
+        Livewire::test(ListRentals::class)
+            ->callTableAction('cancelBeforePickup', $rental, ['reason' => str_repeat('a', 2001)])
+            ->assertHasActionErrors(['reason' => 'max']);
+
+        $this->assertSame('reserved', $rental->fresh()->status);
+        Mail::assertNotQueued(RentalCustomerCancellationMail::class);
+    }
+
+    public function test_customer_requested_cancellation_rejects_ineligible_and_stale_reservations(): void
+    {
+        $vehicleId = $this->vehicle()->id;
+        $user = User::factory()->create();
+        $today = $this->rental(['vehicle_id' => $vehicleId, 'start_date' => '2026-10-01', 'end_date' => '2026-10-03', 'status' => 'reserved']);
+        $overdue = $this->rental(['vehicle_id' => $vehicleId, 'start_date' => '2026-09-30', 'end_date' => '2026-10-03', 'status' => 'reserved']);
+        $active = $this->rental(['vehicle_id' => $vehicleId, 'start_date' => '2026-10-02', 'end_date' => '2026-10-04', 'status' => 'active']);
+        $completed = $this->rental(['vehicle_id' => $vehicleId, 'start_date' => '2026-10-02', 'end_date' => '2026-10-04', 'status' => 'completed']);
+        $cancelled = $this->rental(['vehicle_id' => $vehicleId, 'start_date' => '2026-10-02', 'end_date' => '2026-10-04', 'status' => 'cancelled']);
+        $stale = $this->rental(['vehicle_id' => $vehicleId, 'start_date' => '2026-10-02', 'end_date' => '2026-10-04', 'status' => 'reserved']);
+        $workflow = app(RentalWorkflow::class);
+        Mail::fake();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+        Livewire::test(ListRentals::class)
+            ->assertActionHidden(TestAction::make('cancelBeforePickup')->table($today))
+            ->assertActionHidden(TestAction::make('cancelBeforePickup')->table($overdue))
+            ->assertActionHidden(TestAction::make('cancelBeforePickup')->table($active));
+
+        foreach ([$today, $overdue, $active, $completed, $cancelled] as $rental) {
+            try {
+                $workflow->cancelBeforePickup($rental, $user->id, 'Solicitud recibida.');
+                $this->fail('Only a reserved rental with pickup strictly in the future can be cancelled this way.');
+            } catch (ValidationException $exception) {
+                $this->assertArrayHasKey('workflow', $exception->errors());
+            }
+        }
+
+        $this->travelTo(now(config('app.business_timezone'))->setDate(2026, 10, 2)->setTime(9, 0));
+        try {
+            $workflow->cancelBeforePickup($stale, $user->id, 'Solicitud recibida.');
+            $this->fail('A stale cancellation must be rejected once its pickup day begins.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('workflow', $exception->errors());
+        }
+
+        foreach ([$today, $overdue, $active, $completed, $cancelled, $stale] as $rental) {
+            $this->assertSame($rental->getOriginal('status'), $rental->fresh()->status);
+        }
+        Mail::assertNotQueued(RentalCustomerCancellationMail::class);
+    }
+
+    public function test_customer_requested_cancellation_email_is_queued_once_after_outer_transaction_commit(): void
+    {
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-02', 'end_date' => '2026-10-04', 'status' => 'reserved']);
+        config(['queue.default' => 'database', 'queue.connections.database.after_commit' => false, 'mail.default' => 'array']);
+        DB::beginTransaction();
+
+        app(RentalWorkflow::class)->cancelBeforePickup($rental, User::factory()->create()->id, 'Solicitud recibida.');
+
+        $this->assertDatabaseCount('jobs', 0);
+        DB::commit();
+
+        $this->assertDatabaseHas('rentals', ['id' => $rental->id, 'status' => 'cancelled']);
+        $this->assertDatabaseCount('jobs', 1);
+    }
+
+    public function test_customer_requested_cancellation_email_is_discarded_when_outer_transaction_rolls_back(): void
+    {
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-02', 'end_date' => '2026-10-04', 'status' => 'reserved']);
+        config(['queue.default' => 'database', 'queue.connections.database.after_commit' => false, 'mail.default' => 'array']);
+        DB::beginTransaction();
+
+        app(RentalWorkflow::class)->cancelBeforePickup($rental, User::factory()->create()->id, 'Solicitud recibida.');
+
+        $this->assertDatabaseCount('jobs', 0);
+        DB::rollBack();
+
+        $this->assertSame('reserved', $rental->fresh()->status);
+        $this->assertDatabaseCount('jobs', 0);
     }
 
     public function test_cancellation_email_is_discarded_when_its_transaction_rolls_back(): void

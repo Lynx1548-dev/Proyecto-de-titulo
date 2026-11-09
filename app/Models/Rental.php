@@ -8,13 +8,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Rental extends Model
 {
-    protected $fillable = ['reservation_request_id', 'customer_id', 'vehicle_id', 'created_by_user_id',
-        'start_date', 'end_date', 'start_time', 'end_time', 'agreed_daily_rate', 'discount', 'status', 'delivered_at', 'returned_at'];
+    protected $fillable = ['reservation_request_id', 'customer_id', 'vehicle_id', 'created_by_user_id', 'cancelled_by_user_id',
+        'start_date', 'end_date', 'start_time', 'end_time', 'agreed_daily_rate', 'discount', 'status', 'delivered_at', 'returned_at',
+        'cancellation_reason', 'cancelled_at'];
 
     protected function casts(): array
     {
         return ['start_date' => 'date:Y-m-d', 'end_date' => 'date:Y-m-d', 'agreed_daily_rate' => 'decimal:2',
-            'delivered_at' => 'datetime', 'returned_at' => 'datetime'];
+            'delivered_at' => 'datetime', 'returned_at' => 'datetime', 'cancelled_at' => 'datetime'];
     }
 
     public function vehicle(): BelongsTo
@@ -25,6 +26,11 @@ class Rental extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class)->withTrashed();
+    }
+
+    public function cancelledBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cancelled_by_user_id');
     }
 
     public function scopeOverlappingPeriod(Builder $query, string $startDate, string $endDate): Builder

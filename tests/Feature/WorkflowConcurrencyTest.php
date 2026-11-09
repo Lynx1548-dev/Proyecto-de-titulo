@@ -2,9 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Mail\RentalCustomerCancellationMail;
+use App\Mail\RentalStartedMail;
 use App\Mail\ReservationRequestStatusMail;
 use App\Models\Brand;
+use App\Models\Customer;
 use App\Models\Maintenance;
+use App\Models\Rental;
 use App\Models\ReservationRequest;
 use App\Models\User;
 use App\Models\Vehicle;
@@ -67,6 +71,67 @@ class WorkflowConcurrencyTest extends TestCase
         $this->assertSame([['outcome' => 'reserved', 'mails' => 1], ['outcome' => 'validation', 'mails' => 0]], $results);
         $this->assertSame('pending', $second->fresh()->status);
         $this->assertDatabaseCount('rentals', 1);
+    }
+
+    public function test_customer_cancellation_and_delivery_are_serialized_at_the_pickup_day_boundary(): void
+    {
+        $user = User::factory()->create();
+        $customer = Customer::create(['rut' => '123456789', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'race@example.test']);
+        $vehicle = $this->vehicle();
+        $makeRental = function () use ($customer, $user, $vehicle): Rental {
+            return Rental::create([
+                'customer_id' => $customer->id,
+                'vehicle_id' => $vehicle->id,
+                'created_by_user_id' => $user->id,
+                'start_date' => '2026-10-02',
+                'end_date' => '2026-10-03',
+                'start_time' => '09:00',
+                'end_time' => '18:00',
+                'agreed_daily_rate' => 45000,
+                'status' => 'reserved',
+            ]);
+        };
+        $cancellationWins = $makeRental();
+
+        $results = $this->contend(
+            function () use ($cancellationWins, $user): string {
+                $this->travelTo(now(config('app.business_timezone'))->setDate(2026, 10, 1)->setTime(23, 59, 59));
+                app(RentalWorkflow::class)->cancelBeforePickup($cancellationWins, $user->id, 'El cliente solicitó cancelar.');
+
+                return 'cancelled';
+            },
+            function () use ($cancellationWins): string {
+                $this->travelTo(now(config('app.business_timezone'))->setDate(2026, 10, 2)->setTime(0, 0, 1));
+                app(RentalWorkflow::class)->start($cancellationWins);
+
+                return 'active';
+            },
+            'rentals',
+        );
+
+        $this->assertSame([['outcome' => 'cancelled', 'mails' => 1], ['outcome' => 'validation', 'mails' => 0]], $results);
+        $this->assertSame('cancelled', $cancellationWins->fresh()->status);
+
+        $deliveryWins = $makeRental();
+        $results = $this->contend(
+            function () use ($deliveryWins): string {
+                $this->travelTo(now(config('app.business_timezone'))->setDate(2026, 10, 2)->setTime(0, 0, 1));
+                app(RentalWorkflow::class)->start($deliveryWins);
+
+                return 'active';
+            },
+            function () use ($deliveryWins, $user): string {
+                $this->travelTo(now(config('app.business_timezone'))->setDate(2026, 10, 1)->setTime(23, 59, 59));
+                app(RentalWorkflow::class)->cancelBeforePickup($deliveryWins, $user->id, 'El cliente solicitó cancelar.');
+
+                return 'cancelled';
+            },
+            'rentals',
+        );
+
+        $this->assertSame([['outcome' => 'active', 'mails' => 1], ['outcome' => 'validation', 'mails' => 0]], $results);
+        $this->assertSame('active', $deliveryWins->fresh()->status);
+        $this->assertNotNull($deliveryWins->fresh()->delivered_at);
     }
 
     public function test_concurrent_adjacent_approvals_preserve_the_exclusive_return_date(): void
@@ -265,7 +330,10 @@ class WorkflowConcurrencyTest extends TestCase
                 } catch (ValidationException) {
                     $outcome = 'validation';
                 }
-                $this->send($stream, ['event' => 'finished', 'outcome' => $outcome, 'mails' => Mail::queued(ReservationRequestStatusMail::class)->count()]);
+                $mails = Mail::queued(ReservationRequestStatusMail::class)->count()
+                    + Mail::queued(RentalStartedMail::class)->count()
+                    + Mail::queued(RentalCustomerCancellationMail::class)->count();
+                $this->send($stream, ['event' => 'finished', 'outcome' => $outcome, 'mails' => $mails]);
                 DB::disconnect();
                 fclose($stream);
                 exit(0);

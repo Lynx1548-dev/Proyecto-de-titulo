@@ -9,6 +9,7 @@ use App\Models\Rental;
 use App\Services\RentalWorkflow;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Textarea;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -50,6 +51,9 @@ class RentalResource extends Resource
                     'active' => 'success', 'reserved' => 'warning', default => 'gray'
                 }),
             TextColumn::make('returned_at')->label('Finalizado el')->dateTime('d/m/Y H:i')->timezone(config('app.business_timezone'))->placeholder('—'),
+            TextColumn::make('cancellation_reason')->label('Motivo de cancelación')->placeholder('—'),
+            TextColumn::make('cancelledBy.name')->label('Cancelado por')->placeholder('—'),
+            TextColumn::make('cancelled_at')->label('Cancelado el')->dateTime('d/m/Y H:i')->timezone(config('app.business_timezone'))->placeholder('—'),
         ])->recordActions([
             Action::make('start')->label('Registrar entrega')->color('success')->requiresConfirmation()
                 ->modalHeading('Registrar entrega del vehículo')
@@ -60,6 +64,22 @@ class RentalResource extends Resource
                 ->modalDescription('Confirma que el vehículo fue devuelto. El arriendo pasará al historial.')
                 ->visible(fn (Rental $record) => $record->status === 'active')
                 ->action(fn (Rental $record) => ReservationRequestResource::runWorkflow(fn () => app(RentalWorkflow::class)->complete($record), 'Arriendo finalizado')),
+            Action::make('cancelBeforePickup')->label('Registrar cancelación solicitada')->color('danger')
+                ->modalHeading('Registrar solicitud de cancelación')
+                ->modalDescription('La reserva se cancelará antes del día de retiro y se notificará al cliente asociado.')
+                ->modalSubmitActionLabel('Registrar cancelación')
+                ->schema([Textarea::make('reason')->label('Motivo de la solicitud')->required()->maxLength(2000)])
+                ->visible(fn (Rental $record): bool => $record->status === 'reserved'
+                    && $record->start_date->toDateString() > now(config('app.business_timezone'))->toDateString())
+                ->after(fn (Rental $record): Rental => $record->refresh())
+                ->action(function (Rental $record, array $data): void {
+                    ReservationRequestResource::runWorkflow(
+                        function () use ($record, $data): void {
+                            app(RentalWorkflow::class)->cancelBeforePickup($record, auth()->id(), $data['reason']);
+                        },
+                        'Reserva cancelada a solicitud del cliente',
+                    );
+                }),
             Action::make('closeReservation')->label('Cerrar reserva sin retiro')->color('danger')->requiresConfirmation()
                 ->modalDescription('La reserva se cerrará como cancelada y pasará al historial.')
                 ->visible(fn (Rental $record) => $record->status === 'reserved' && $record->isOverdue())

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Mail\RentalCancelledMail;
+use App\Mail\RentalCustomerCancellationMail;
 use App\Mail\RentalStartedMail;
 use App\Mail\ReservationRequestStatusMail;
 use App\Models\Customer;
@@ -78,6 +79,24 @@ class RentalWorkflow
             $rental = Rental::query()->whereKey($rental->id)->lockForUpdate()->firstOrFail();
             $this->ensure($rental->status === 'active', 'Solo puedes finalizar un arriendo activo.');
             $rental->update(['status' => 'completed', 'returned_at' => now()]);
+        });
+    }
+
+    public function cancelBeforePickup(Rental $rental, int $userId, string $reason): void
+    {
+        DB::transaction(function () use ($rental, $userId, $reason) {
+            $rental = Rental::query()->whereKey($rental->id)->lockForUpdate()->firstOrFail();
+            $today = now(config('app.business_timezone'))->toDateString();
+            $this->ensure($rental->status === 'reserved' && $rental->start_date->toDateString() > $today, 'Solo puedes cancelar una reserva antes del día de retiro.');
+            $this->ensure(trim($reason) !== '', 'Indica el motivo de cancelación.');
+
+            $rental->update([
+                'status' => 'cancelled',
+                'cancellation_reason' => trim($reason),
+                'cancelled_by_user_id' => $userId,
+                'cancelled_at' => now(),
+            ]);
+            Mail::to($rental->customer->email)->queue(new RentalCustomerCancellationMail($rental));
         });
     }
 
