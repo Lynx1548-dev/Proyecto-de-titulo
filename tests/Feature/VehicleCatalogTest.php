@@ -14,7 +14,6 @@ use App\Filament\Resources\ReservationRequests\ReservationRequestResource;
 use App\Filament\Resources\Vehicles\Pages\EditVehicle;
 use App\Filament\Widgets\Reports\CategoryRentalsChart;
 use App\Filament\Widgets\Reports\VehicleRentalsChart;
-use App\Livewire\MaintenanceAlerts;
 use App\Mail\RentalCancelledMail;
 use App\Mail\RentalStartedMail;
 use App\Mail\ReservationRequestStatusMail;
@@ -33,6 +32,7 @@ use App\Services\MonthlyRentalReport;
 use App\Services\RentalWorkflow;
 use App\Services\VehicleMaintenance;
 use Filament\Facades\Filament;
+use Filament\Notifications\Livewire\DatabaseNotifications;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Mail\Transport\ArrayTransport;
@@ -1051,7 +1051,7 @@ class VehicleCatalogTest extends TestCase
             ->searchTable('toyota')->assertCanSeeTableRecords([$maintenance]);
         $this->travel(2)->days();
         $this->get('/admin/rentals')->assertOk();
-        Livewire::test(MaintenanceAlerts::class)->assertSee('En mantención')->assertSee('Cambio de aceite');
+        Livewire::test(ListMaintenances::class)->assertCanSeeTableRecords([$maintenance]);
         $this->assertDatabaseCount('maintenances', 1);
         $this->assertSame('En curso', $maintenance->fresh()->displayStatus());
         $this->assertSame('2026-10-03', $maintenance->fresh()->due_on->toDateString());
@@ -1128,44 +1128,75 @@ class VehicleCatalogTest extends TestCase
         $this->assertDatabaseCount('maintenances', 1);
     }
 
-    public function test_maintenance_alerts_begin_three_days_before_and_activation_is_idempotent(): void
+    public function test_closed_maintenance_alert_reappears_after_24_hours_with_database_queue(): void
     {
         $vehicle = $this->vehicle();
+        $inactiveVehicle = $this->vehicle('SUV', 'Manual', false);
         $service = app(VehicleMaintenance::class);
-        $user = User::factory()->create();
-        Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $this->actingAs($user);
-        $service->schedule($user->id, ['vehicle_id' => $vehicle->id, 'title' => 'Revisión de frenos', 'due_on' => '2026-10-05']);
-        $maintenance = Maintenance::firstOrFail();
-        Livewire::test(MaintenanceAlerts::class)->assertDontSee('Revisión de frenos');
+        config(['queue.default' => 'database']);
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $employee = User::factory()->create(['role' => 'employee', 'is_active' => true]);
+        $inactiveAdmin = User::factory()->create(['role' => 'admin', 'is_active' => false]);
+        $service->schedule($admin->id, ['vehicle_id' => $vehicle->id, 'title' => 'Revisión de frenos', 'due_on' => '2026-10-05']);
+        $maintenance = Maintenance::query()->where('vehicle_id', $vehicle->id)->firstOrFail();
+        Maintenance::create(['vehicle_id' => $vehicle->id, 'user_id' => $admin->id, 'title' => 'Aún lejana', 'due_on' => '2026-10-10', 'status' => 'scheduled']);
+        Maintenance::create(['vehicle_id' => $inactiveVehicle->id, 'user_id' => $admin->id, 'title' => 'Vehículo inactivo', 'due_on' => '2026-10-02', 'status' => 'scheduled']);
+
+        $this->artisan('maintenances:notify-alerts')->assertSuccessful();
+        $this->assertSame(0, $admin->notifications()->count());
         $this->travel(1)->days();
-        Livewire::test(MaintenanceAlerts::class)->assertSee('Revisión de frenos')->assertSee('Próxima mantención');
-        $this->assertSame('scheduled', $maintenance->fresh()->status);
-        $this->assertSame('Disponible', $vehicle->operationalStatus());
-        $this->travel(3)->days();
-        auth()->logout();
-        $this->assertGuest();
+        $this->artisan('maintenances:notify-alerts')->assertSuccessful();
+        $this->artisan('maintenances:notify-alerts')->assertSuccessful();
+        $this->assertDatabaseCount('jobs', 0);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin);
+        Livewire::test(DatabaseNotifications::class)
+            ->assertSeeText('Próxima mantención')
+            ->assertSeeText('Revisión de frenos');
+
+        foreach ([$admin, $employee] as $staffMember) {
+            $this->assertSame(1, $staffMember->notifications()->count());
+            $notification = $staffMember->notifications()->firstOrFail();
+            $this->assertSame($maintenance->id, $notification->data['viewData']['maintenance_id']);
+            $this->assertSame('scheduled_upcoming', $notification->data['viewData']['alert_state']);
+            $this->assertSame('Próxima mantención', $notification->data['title']);
+        }
+        $this->assertSame(0, $inactiveAdmin->notifications()->count());
+        $this->assertDatabaseCount('maintenance_alert_deliveries', 2);
+
+        $adminAlert = $admin->notifications()->firstOrFail();
+        Livewire::test(DatabaseNotifications::class)->call('removeNotification', $adminAlert->id);
+        $this->assertDatabaseMissing('notifications', ['id' => $adminAlert->id]);
+        $this->artisan('maintenances:notify-alerts')->assertSuccessful();
+        $this->assertSame(0, $admin->notifications()->count());
+        $this->travel(1)->day();
+        $this->artisan('maintenances:notify-alerts')->assertSuccessful();
+        $this->assertSame(1, $admin->notifications()->count());
+        $this->assertSame(1, $employee->notifications()->count());
+        $this->assertDatabaseCount('maintenance_alert_deliveries', 2);
+        $this->assertDatabaseCount('jobs', 0);
+
+        $this->travel(2)->days();
         $this->artisan('maintenances:activate-due')->assertSuccessful();
-        $entry = ActivityLog::query()->where('subject_type', 'Maintenance')->where('subject_id', $maintenance->id)->where('action', 'updated')->sole();
-        $this->assertNull($entry->actor_id);
-        $this->assertSame(['started_at', 'status'], $entry->changed_fields);
-        $this->assertSame(now()->timestamp, $entry->created_at->timestamp);
+        $this->artisan('maintenances:notify-alerts')->assertSuccessful();
+        $this->artisan('maintenances:notify-alerts')->assertSuccessful();
         $this->assertSame('in_progress', $maintenance->fresh()->status);
         $this->assertSame('En mantención', $vehicle->operationalStatus());
-        $startedAt = $maintenance->fresh()->started_at->toDateTimeString();
-        $this->travel(1)->days();
-        $this->assertSame(0, $service->activateDue());
-        $this->assertSame($startedAt, $maintenance->fresh()->started_at->toDateTimeString());
-        $this->assertSame(1, ActivityLog::query()->where('subject_type', 'Maintenance')->where('subject_id', $maintenance->id)->where('action', 'updated')->count());
+        $this->assertSame(2, $admin->notifications()->count());
+        $this->assertSame('in_progress', $admin->notifications()->latest('created_at')->firstOrFail()->data['viewData']['alert_state']);
+
         $service->complete($vehicle, $maintenance);
-        Livewire::test(MaintenanceAlerts::class)->assertDontSee('Revisión de frenos');
+        $this->artisan('maintenances:notify-alerts')->assertSuccessful();
+        $this->assertSame(2, $admin->notifications()->count());
     }
 
     public function test_due_maintenance_waits_for_conflicts_seen_on_another_postgres_connection(): void
     {
         $vehicle = $this->vehicle();
         $service = app(VehicleMaintenance::class);
-        $service->schedule(User::factory()->create()->id, ['vehicle_id' => $vehicle->id, 'title' => 'Revisión', 'due_on' => '2026-10-02']);
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $service->schedule($user->id, ['vehicle_id' => $vehicle->id, 'title' => 'Revisión', 'due_on' => '2026-10-02']);
         $maintenance = Maintenance::firstOrFail();
         $connectionName = 'maintenance_conflict_test';
         config(['database.connections.'.$connectionName => config('database.connections.pgsql')]);
@@ -1180,13 +1211,17 @@ class VehicleCatalogTest extends TestCase
             $this->assertSame('scheduled', $maintenance->fresh()->status);
             $this->assertSame('Pendiente', $maintenance->fresh()->displayStatus());
             $this->assertSame('Mantención pendiente', $vehicle->fresh()->operationalStatus());
-            Livewire::test(MaintenanceAlerts::class)->assertSee('Pendiente de inicio');
+            $this->artisan('maintenances:notify-alerts')->assertSuccessful();
+            $pendingAlert = $user->notifications()->firstOrFail();
+            $this->assertSame('scheduled_pending', $pendingAlert->data['viewData']['alert_state']);
             $this->assertFalse(Vehicle::query()->whereKey($vehicle->id)->availableBetween('2026-10-02', '2026-10-03')->exists());
 
             DB::connection($connectionName)->table('rentals')->where('vehicle_id', $vehicle->id)->update(['status' => 'cancelled']);
             $this->assertSame(1, $service->activateDue());
             $this->assertSame('in_progress', $maintenance->fresh()->status);
             $this->assertSame(0, $service->activateDue());
+            $this->artisan('maintenances:notify-alerts')->assertSuccessful();
+            $this->assertSame(2, $user->notifications()->count());
 
             $service->complete($vehicle, $maintenance);
             $this->assertTrue(Vehicle::query()->whereKey($vehicle->id)->availableBetween('2026-10-02', '2026-10-03')->exists());

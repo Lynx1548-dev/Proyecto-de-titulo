@@ -40,7 +40,6 @@ class AdminPanelProvider extends PanelProvider
             ->globalSearch(false)
             ->brandname('Rentacar')
             ->homeUrl(fn (): string => route('home'))
-            ->renderHook(PanelsRenderHook::PAGE_START, fn () => view('filament.maintenance-alerts'))
             ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.session-idle'))
             ->colors([
                 'primary' => Color::Blue,

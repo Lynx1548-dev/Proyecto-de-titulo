@@ -2,11 +2,17 @@
 
 namespace App\Services;
 
+use App\Filament\Resources\Maintenances\MaintenanceResource;
 use App\Models\Maintenance;
+use App\Models\User;
 use App\Models\Vehicle;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification as NotificationFacade;
 use Illuminate\Validation\ValidationException;
 
 class VehicleMaintenance
@@ -41,6 +47,111 @@ class VehicleMaintenance
         }
 
         return $activated;
+    }
+
+    public function notifyAlerts(): int
+    {
+        $today = now(config('app.business_timezone'))->toDateString();
+        $latestReminderDate = now(config('app.business_timezone'))->addDays(3)->toDateString();
+        $staff = User::query()->where('is_active', true)->whereIn('role', ['admin', 'employee'])->get();
+        $maintenances = Maintenance::query()->whereHas('vehicle', fn (Builder $query) => $query->where('is_active', true))
+            ->where(fn (Builder $query) => $query->where('status', 'in_progress')
+                ->orWhere(fn (Builder $query) => $query->where('status', 'scheduled')->whereDate('due_on', '<=', $latestReminderDate)))
+            ->orderBy('due_on')->orderBy('id')->get(['id']);
+        $sent = 0;
+
+        foreach ($maintenances as $candidate) {
+            $sent += DB::transaction(function () use ($candidate, $staff, $today, $latestReminderDate): int {
+                $maintenance = Maintenance::query()->with('vehicle')->whereKey($candidate->id)->lockForUpdate()->first();
+
+                if (! $maintenance || ! $maintenance->vehicle->is_active
+                    || ! in_array($maintenance->status, ['in_progress', 'scheduled'], true)
+                    || ($maintenance->status === 'scheduled' && $maintenance->due_on->toDateString() > $latestReminderDate)) {
+                    return 0;
+                }
+
+                $alertState = match (true) {
+                    $maintenance->status === 'in_progress' => 'in_progress',
+                    $maintenance->due_on->toDateString() <= $today => 'scheduled_pending',
+                    default => 'scheduled_upcoming',
+                };
+                $sentForMaintenance = 0;
+
+                foreach ($staff as $user) {
+                    $delivery = DB::table('maintenance_alert_deliveries')
+                        ->where('maintenance_id', $maintenance->id)
+                        ->where('user_id', $user->id)
+                        ->where('alert_state', $alertState)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($delivery && Carbon::parse($delivery->last_sent_at)->gt(now()->subDay())) {
+                        continue;
+                    }
+
+                    $existingNotification = $user->notifications()
+                        ->where('data->viewData->maintenance_id', $maintenance->id)
+                        ->where('data->viewData->alert_state', $alertState)
+                        ->first(['created_at']);
+
+                    if ($existingNotification) {
+                        if (! $delivery) {
+                            $createdAt = Carbon::parse($existingNotification->created_at);
+                            DB::table('maintenance_alert_deliveries')->insert([
+                                'maintenance_id' => $maintenance->id,
+                                'user_id' => $user->id,
+                                'alert_state' => $alertState,
+                                'last_sent_at' => $createdAt,
+                                'created_at' => $createdAt,
+                                'updated_at' => $createdAt,
+                            ]);
+                        }
+
+                        continue;
+                    }
+
+                    $sentAt = now();
+                    if ($delivery) {
+                        DB::table('maintenance_alert_deliveries')->where('id', $delivery->id)->update([
+                            'last_sent_at' => $sentAt,
+                            'updated_at' => $sentAt,
+                        ]);
+                    } else {
+                        DB::table('maintenance_alert_deliveries')->insert([
+                            'maintenance_id' => $maintenance->id,
+                            'user_id' => $user->id,
+                            'alert_state' => $alertState,
+                            'last_sent_at' => $sentAt,
+                            'created_at' => $sentAt,
+                            'updated_at' => $sentAt,
+                        ]);
+                    }
+
+                    $notification = Notification::make()
+                        ->title(match ($alertState) {
+                            'in_progress' => 'Mantención en curso',
+                            'scheduled_pending' => 'Mantención pendiente de inicio',
+                            default => 'Próxima mantención',
+                        })
+                        ->body("{$maintenance->vehicle->license_plate} — {$maintenance->title}. Fecha programada: {$maintenance->due_on->format('d/m/Y')}.")
+                        ->icon(Heroicon::OutlinedWrenchScrewdriver)
+                        ->iconColor($alertState === 'in_progress' ? 'info' : 'warning')
+                        ->viewData(['maintenance_id' => $maintenance->id, 'alert_state' => $alertState])
+                        ->actions([
+                            Action::make('view')->label('Ver mantenciones')
+                                ->url(MaintenanceResource::getUrl('index', panel: 'admin'))
+                                ->markAsRead(),
+                        ]);
+
+                    NotificationFacade::sendNow($user, $notification->toDatabase());
+                    $sentForMaintenance++;
+                }
+
+                return $sentForMaintenance;
+            });
+        }
+
+        return $sent;
     }
 
     public function start(Vehicle $vehicle, int $userId, array $data, ?Maintenance $scheduled = null): void
