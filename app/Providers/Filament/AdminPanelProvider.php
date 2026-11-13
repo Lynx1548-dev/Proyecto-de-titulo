@@ -7,6 +7,7 @@ use App\Filament\Auth\Login;
 use App\Filament\Auth\RequestPasswordReset;
 use App\Filament\Auth\ResetPassword;
 use App\Http\Middleware\ActivateDueMaintenances;
+use App\Http\Middleware\ExpireInactiveSession;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -66,9 +67,8 @@ class AdminPanelProvider extends PanelProvider
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
             ])
-            ->authMiddleware([
-                Authenticate::class,
-                ActivateDueMaintenances::class,
-            ], isPersistent: true);
+            ->authMiddleware([Authenticate::class], isPersistent: true)
+            ->authMiddleware([ExpireInactiveSession::class])
+            ->authMiddleware([ActivateDueMaintenances::class], isPersistent: true);
     }
 }

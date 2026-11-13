@@ -20,7 +20,7 @@ class SessionSecurityTest extends TestCase
     {
         parent::setUp();
         $this->withoutVite();
-        config(['session.lifetime' => 5]);
+        config(['session.lifetime' => 15]);
         $this->travelTo(now()->startOfSecond());
         Route::middleware(['web', 'auth'])->get('/test/session-probe', fn () => response()->noContent());
     }
@@ -34,12 +34,12 @@ class SessionSecurityTest extends TestCase
         $this->assertFalse(Hash::check('incorrecta', $user->fresh()->password));
     }
 
-    public function test_background_requests_do_not_renew_session_and_expire_at_five_minutes(): void
+    public function test_background_requests_do_not_renew_session_and_expire_at_fifteen_minutes(): void
     {
         $this->actingAs(User::factory()->create());
         $this->get('/test/session-probe')->assertNoContent();
         $initial = session(ExpireInactiveSession::ACTIVITY_KEY);
-        $this->travel(299)->seconds();
+        $this->travel(899)->seconds();
         $this->withHeader('X-Livewire', 'true')->postJson('/session/activity')->assertNoContent()
             ->assertSessionHas(ExpireInactiveSession::ACTIVITY_KEY, $initial);
         $this->assertAuthenticated();
@@ -52,19 +52,57 @@ class SessionSecurityTest extends TestCase
     {
         $this->actingAs(User::factory()->create());
         $this->get('/test/session-probe')->assertNoContent();
-        $this->travel(4)->minutes();
+        $this->travel(14)->minutes();
         $this->postJson('/session/activity')->assertNoContent()->assertSessionHas(ExpireInactiveSession::ACTIVITY_KEY, now()->timestamp);
-        $this->travel(4)->minutes();
+        $this->travel(14)->minutes();
         $this->withHeader('X-Livewire', 'true')->postJson('/session/activity')->assertNoContent();
         $this->travel(1)->minutes();
         $this->postJson('/session/activity')->assertUnauthorized();
         $this->assertGuest();
     }
 
+    public function test_dashboard_is_available_at_fourteen_minutes_and_fifty_nine_seconds(): void
+    {
+        $user = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($user)->withSession([ExpireInactiveSession::ACTIVITY_KEY => now()->timestamp]);
+        $this->travel(899)->seconds();
+
+        $this->get(route('filament.admin.pages.dashboard'))->assertOk();
+
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_dashboard_at_fifteen_minutes_expires_and_invalidates_the_session(): void
+    {
+        $user = User::factory()->create(['role' => 'employee']);
+        $this->actingAs($user)->withSession([
+            ExpireInactiveSession::ACTIVITY_KEY => now()->timestamp,
+            'private_data' => 'test-only',
+        ]);
+        $this->travel(900)->seconds();
+
+        $this->get(route('filament.admin.pages.dashboard'))
+            ->assertRedirect(route('filament.admin.auth.login'))
+            ->assertSessionMissing('private_data');
+
+        $this->assertGuest();
+    }
+
+    public function test_login_and_password_recovery_remain_available_to_guests(): void
+    {
+        $this->get(route('filament.admin.auth.login'))->assertOk();
+        $this->get(route('filament.admin.auth.password-reset.request'))->assertOk();
+    }
+
+    public function test_expiration_middleware_is_not_persistent_for_livewire_requests(): void
+    {
+        $this->assertNotContains(ExpireInactiveSession::class, Livewire::getPersistentMiddleware());
+    }
+
     public function test_expiration_redirects_to_login_and_invalidates_session_data(): void
     {
         $this->actingAs(User::factory()->create());
-        $this->withSession([ExpireInactiveSession::ACTIVITY_KEY => now()->subMinutes(5)->timestamp, 'private_data' => 'test-only'])
+        $this->withSession([ExpireInactiveSession::ACTIVITY_KEY => now()->subMinutes(15)->timestamp, 'private_data' => 'test-only'])
             ->get('/test/session-probe')->assertRedirect('/admin/login')->assertSessionMissing('private_data')
             ->assertSessionHas('status', 'Tu sesión expiró por inactividad. Vuelve a iniciar sesión.');
         $this->assertGuest();
