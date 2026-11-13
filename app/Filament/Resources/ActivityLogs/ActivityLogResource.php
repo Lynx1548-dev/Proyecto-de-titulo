@@ -66,7 +66,8 @@ class ActivityLogResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('created_at')->label('Fecha')->dateTime('d/m/Y H:i:s')->timezone(config('app.business_timezone'))->sortable(),
-                TextColumn::make('actor.name')->label('Usuario')->placeholder('Sistema / no autenticado'),
+                TextColumn::make('actor.name')->label('Usuario')->state(fn (ActivityLog $record): string => $record->actor?->name
+                    ?? ($record->actor_id_at_event === null ? 'Sistema / no autenticado' : "Cuenta eliminada · ID {$record->actor_id_at_event}")),
                 TextColumn::make('action')->label('Acción')->formatStateUsing(fn (string $state): string => static::actions()[$state] ?? $state),
                 TextColumn::make('subject_type')->label('Tipo de registro')->formatStateUsing(fn (?string $state): string => static::subjects()[$state] ?? 'Acceso'),
                 TextColumn::make('subject_id')->label('ID del registro'),
