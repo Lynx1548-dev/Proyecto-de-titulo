@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const template = fs.readFileSync(path.join(__dirname, '../../resources/views/filament/session-idle.blade.php'), 'utf8');
 const source = template.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/@js\((.*)\)/g, (_, expression) => {
-    if (expression.includes('session.lifetime')) return '300000';
+    if (expression.includes('session.lifetime')) return '900000';
     if (expression.includes('csrf_token')) return JSON.stringify('test-token');
     if (expression.includes('filament.admin.auth.login')) return JSON.stringify('/admin/login');
     if (expression.includes('session.idle-logout')) return JSON.stringify('/session/idle-logout');
@@ -64,9 +64,9 @@ function browser({ fetchStatus = 204 } = {}) {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-test('idle panel makes no background heartbeat and logs out at five minutes', async () => {
+test('idle panel makes no background heartbeat and logs out at fifteen minutes', async () => {
     const panel = browser();
-    panel.advance(299999);
+    panel.advance(899999);
     assert.deepEqual(panel.requests, []);
     panel.advance(1);
     await settle();
@@ -88,11 +88,11 @@ test('a short burst of real interaction is reported after its delay', async () =
 
 test('real interaction renews the deadline without background keep-alive', async () => {
     const panel = browser();
-    panel.advance(240000);
+    panel.advance(840000);
     panel.interact();
     await settle();
     assert.deepEqual(panel.requests, ['/session/activity']);
-    panel.advance(240000);
+    panel.advance(840000);
     assert.deepEqual(panel.redirects, []);
     panel.advance(60000);
     await settle();
@@ -119,9 +119,9 @@ test('an expired session response with status 419 redirects to login', async () 
 
 test('an idle tab respects activity in another tab using the same session', async () => {
     const panel = browser();
-    panel.advance(240000);
+    panel.advance(840000);
     panel.activityInOtherTab();
-    panel.advance(240000);
+    panel.advance(840000);
     assert.deepEqual(panel.redirects, []);
     panel.advance(60000);
     await settle();
