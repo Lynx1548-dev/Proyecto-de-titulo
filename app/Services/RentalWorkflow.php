@@ -10,6 +10,7 @@ use App\Models\Customer;
 use App\Models\Rental;
 use App\Models\ReservationRequest;
 use App\Models\Vehicle;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
@@ -65,10 +66,22 @@ class RentalWorkflow
     public function start(Rental $rental): void
     {
         DB::transaction(function () use ($rental) {
+            $vehicle = Vehicle::query()->whereKey($rental->vehicle_id)->lockForUpdate()->firstOrFail();
             $rental = Rental::query()->whereKey($rental->id)->lockForUpdate()->firstOrFail();
             $this->ensure($rental->status === 'reserved', 'Este arriendo ya no está reservado.');
             $this->ensure($rental->canStartToday(), 'Solo puedes iniciar el arriendo dentro de su período solicitado.');
-            $rental->update(['status' => 'active', 'delivered_at' => now()]);
+            $deliveredAt = now();
+            $dayStart = $deliveredAt->copy()->setTimezone(config('app.business_timezone'))->startOfDay()->utc();
+            $cleanupStart = $deliveredAt->copy()->subHours(2);
+            $blocked = $vehicle->rentals()->where('id', '!=', $rental->id)
+                ->where(function (Builder $conflicts) use ($dayStart, $cleanupStart): void {
+                    $conflicts->where('status', 'active')
+                        ->orWhere(fn (Builder $completed) => $completed->where('status', 'completed')
+                            ->where(fn (Builder $returned) => $returned->where('returned_at', '>=', $dayStart)
+                                ->orWhere('returned_at', '>', $cleanupStart)));
+                })->exists();
+            $this->ensure(! $blocked, 'El vehículo no está disponible para la entrega: tiene otro arriendo activo o una devolución en período de bloqueo o limpieza.');
+            $rental->update(['status' => 'active', 'delivered_at' => $deliveredAt]);
             Mail::to($rental->customer->email)->queue(new RentalStartedMail($rental));
         });
     }
