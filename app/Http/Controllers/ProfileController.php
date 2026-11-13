@@ -7,6 +7,7 @@ use App\Models\CustomerObservation;
 use App\Models\Maintenance;
 use App\Models\Rental;
 use App\Models\ReservationRequest;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -44,7 +45,24 @@ class ProfileController extends Controller
         $user = $request->user();
 
         DB::transaction(function () use ($user): void {
-            $user->newQuery()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+            User::query()
+                ->where('role', 'admin')
+                ->where('is_active', true)
+                ->orderBy('id')
+                ->lock('for no key update')
+                ->get();
+
+            $user = $user->newQuery()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($user->isAdministrator() && User::query()
+                ->where('role', 'admin')
+                ->where('is_active', true)
+                ->where('id', '!=', $user->id)
+                ->doesntExist()) {
+                throw ValidationException::withMessages([
+                    'password' => 'No puedes eliminar tu cuenta porque eres el último administrador activo',
+                ]);
+            }
 
             if (
                 Rental::query()->where('created_by_user_id', $user->id)->exists()
