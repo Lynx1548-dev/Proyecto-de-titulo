@@ -73,6 +73,35 @@ class WorkflowConcurrencyTest extends TestCase
         $this->assertDatabaseCount('rentals', 1);
     }
 
+    public function test_concurrent_deliveries_of_the_same_vehicle_leave_only_one_active_rental(): void
+    {
+        $user = User::factory()->create();
+        $vehicle = $this->vehicle();
+        $customer = Customer::create(['rut' => '123456789', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'race@example.test']);
+        $first = Rental::create(['customer_id' => $customer->id, 'vehicle_id' => $vehicle->id, 'created_by_user_id' => $user->id,
+            'start_date' => '2026-10-01', 'end_date' => '2026-10-03', 'start_time' => '13:00', 'end_time' => '14:00',
+            'agreed_daily_rate' => 45000, 'status' => 'reserved']);
+        $second = $first->replicate();
+        $second->save();
+        $deliver = function (Rental $rental): string {
+            app(RentalWorkflow::class)->start($rental);
+
+            return 'active';
+        };
+
+        $results = $this->contend(
+            fn (): string => $deliver($first),
+            fn (): string => $deliver($second),
+            'vehicles',
+        );
+
+        $this->assertSame([['outcome' => 'active', 'mails' => 1], ['outcome' => 'validation', 'mails' => 0]], $results);
+        $this->assertSame(1, Rental::query()->where('vehicle_id', $vehicle->id)->where('status', 'active')->count());
+        $this->assertSame('active', $first->fresh()->status);
+        $this->assertSame(now()->timestamp, $first->fresh()->delivered_at->timestamp);
+        $this->assertDatabaseHas('rentals', ['id' => $second->id, 'status' => 'reserved', 'delivered_at' => null]);
+    }
+
     public function test_customer_cancellation_and_delivery_are_serialized_at_the_pickup_day_boundary(): void
     {
         $user = User::factory()->create();

@@ -35,6 +35,7 @@ use App\Services\VehicleMaintenance;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Notifications\Livewire\DatabaseNotifications;
+use Filament\Notifications\Notification;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Mail\Transport\ArrayTransport;
@@ -47,6 +48,7 @@ use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\Mailer\SentMessage;
 use Tests\TestCase;
 
@@ -754,6 +756,100 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame('pending', $request->fresh()->status);
         $this->assertDatabaseCount('rentals', 0);
         Mail::assertNothingOutgoing();
+    }
+
+    public function test_second_delivery_is_rejected_in_filament_when_the_previous_customer_still_has_the_vehicle(): void
+    {
+        $this->travelTo(Carbon::parse('2026-10-05 12:00', 'America/Santiago'));
+        $firstRequest = $this->pendingRequest('2026-10-05', '2026-10-07');
+        $secondRequest = $firstRequest->replicate();
+        $secondRequest->fill(['start_date' => '2026-10-08', 'end_date' => '2026-10-09'])->save();
+        $user = User::factory()->create();
+        $workflow = app(RentalWorkflow::class);
+        Mail::fake();
+        $first = $workflow->approve($firstRequest, $user->id);
+        $second = $workflow->approve($secondRequest, $user->id);
+        $workflow->start($first);
+        $firstDeliveredAt = $first->fresh()->delivered_at;
+        $this->travelTo(Carbon::parse('2026-10-08 13:00', 'America/Santiago'));
+        Mail::fake();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+
+        Livewire::test(ListRentals::class)->callTableAction('start', $second)
+            ->assertNotified(Notification::make()->danger()->title('No se pudo completar la acción')
+                ->body('El vehículo no está disponible para la entrega: tiene otro arriendo activo o una devolución en período de bloqueo o limpieza.'));
+
+        $this->assertDatabaseHas('rentals', ['id' => $first->id, 'status' => 'active', 'returned_at' => null]);
+        $this->assertSame($firstDeliveredAt->timestamp, $first->fresh()->delivered_at->timestamp);
+        $this->assertDatabaseHas('rentals', ['id' => $second->id, 'status' => 'reserved', 'delivered_at' => null]);
+        Mail::assertNothingOutgoing();
+    }
+
+    #[TestWith(['2026-10-08 00:00:00', '2026-10-08 12:00:00'])]
+    #[TestWith(['2026-10-08 00:30:00', '2026-10-08 23:59:59'])]
+    #[TestWith(['2026-10-07 23:30:00', '2026-10-08 00:30:00'])]
+    #[TestWith(['2026-10-07 23:30:00', '2026-10-08 01:29:59'])]
+    public function test_delivery_is_rejected_during_the_actual_return_day_or_cleanup(string $returnedAt, string $attemptedAt): void
+    {
+        $vehicle = $this->vehicle();
+        $previous = $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-03',
+            'status' => 'completed', 'returned_at' => Carbon::parse($returnedAt, 'America/Santiago')->utc()]);
+        $rental = $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-08', 'end_date' => '2026-10-09',
+            'start_time' => '13:00', 'end_time' => '18:00', 'status' => 'reserved']);
+        $this->travelTo(Carbon::parse($attemptedAt, 'America/Santiago'));
+        Mail::fake();
+
+        try {
+            app(RentalWorkflow::class)->start($rental);
+            $this->fail('Delivery must wait for both the return day and cleanup to end.');
+        } catch (ValidationException $exception) {
+            $this->assertSame('El vehículo no está disponible para la entrega: tiene otro arriendo activo o una devolución en período de bloqueo o limpieza.', $exception->errors()['workflow'][0]);
+        }
+
+        $this->assertDatabaseHas('rentals', ['id' => $rental->id, 'status' => 'reserved', 'delivered_at' => null]);
+        $this->assertSame($previous->returned_at->timestamp, $previous->fresh()->returned_at->timestamp);
+        Mail::assertNothingOutgoing();
+    }
+
+    #[TestWith(['2026-10-07 23:30:00', '2026-10-08 01:30:00'])]
+    #[TestWith(['2026-10-07 21:00:00', '2026-10-08 00:00:00'])]
+    public function test_delivery_succeeds_after_the_return_day_and_cleanup_end(string $returnedAt, string $attemptedAt): void
+    {
+        $vehicle = $this->vehicle();
+        $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-03',
+            'status' => 'completed', 'returned_at' => Carbon::parse($returnedAt, 'America/Santiago')->utc()]);
+        $rental = $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-08', 'end_date' => '2026-10-09',
+            'start_time' => '13:00', 'end_time' => '18:00', 'status' => 'reserved']);
+        $this->travelTo(Carbon::parse($attemptedAt, 'America/Santiago'));
+        Mail::fake();
+
+        app(RentalWorkflow::class)->start($rental);
+
+        $this->assertSame('active', $rental->fresh()->status);
+        $this->assertSame(now()->timestamp, $rental->fresh()->delivered_at->timestamp);
+        Mail::assertQueued(RentalStartedMail::class, fn (RentalStartedMail $mail): bool => $mail->rental->id === $rental->id
+            && $mail->hasTo($rental->customer->email));
+        Mail::assertQueuedCount(1);
+    }
+
+    public function test_existing_reservation_of_a_disabled_vehicle_can_still_be_delivered_and_returned(): void
+    {
+        $vehicle = $this->vehicle(active: false);
+        $rental = $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-03', 'status' => 'reserved']);
+        $workflow = app(RentalWorkflow::class);
+        Mail::fake();
+
+        $workflow->start($rental);
+
+        $this->assertSame('active', $rental->fresh()->status);
+        $this->assertSame(now()->timestamp, $rental->fresh()->delivered_at->timestamp);
+        Mail::assertQueued(RentalStartedMail::class, 1);
+        $workflow->complete($rental);
+        $this->assertSame('completed', $rental->fresh()->status);
+        $this->assertSame(now()->timestamp, $rental->fresh()->returned_at->timestamp);
+        $this->assertFalse($vehicle->fresh()->is_active);
+        Mail::assertQueuedCount(1);
     }
 
     public function test_delivery_email_is_discarded_when_its_transaction_rolls_back(): void
