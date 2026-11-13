@@ -306,6 +306,45 @@ class ProfileTest extends TestCase
         $this->assertNull($user->fresh());
     }
 
+    public function test_last_active_administrator_cannot_delete_their_account(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+
+        $this->actingAs($user)->from('/profile')->delete('/profile', ['password' => 'password'])
+            ->assertSessionHasErrors(['password' => 'No puedes eliminar tu cuenta porque eres el último administrador activo'])
+            ->assertRedirect('/profile');
+
+        $this->assertAuthenticatedAs($user);
+        $this->assertModelExists($user);
+    }
+
+    public function test_inactive_administrator_does_not_allow_last_active_administrator_deletion(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        User::factory()->create(['role' => 'admin', 'is_active' => false]);
+
+        $this->actingAs($user)->from('/profile')->delete('/profile', ['password' => 'password'])
+            ->assertSessionHasErrors(['password' => 'No puedes eliminar tu cuenta porque eres el último administrador activo'])
+            ->assertRedirect('/profile');
+
+        $this->assertAuthenticatedAs($user);
+        $this->assertModelExists($user);
+    }
+
+    public function test_administrator_can_delete_their_account_when_another_active_administrator_remains(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $replacement = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+
+        $this->actingAs($user)->delete('/profile', ['password' => 'password'])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect('/');
+
+        $this->assertGuest();
+        $this->assertNull($user->fresh());
+        $this->assertModelExists($replacement);
+    }
+
     public function test_user_cannot_delete_their_account_while_rentals_are_associated(): void
     {
         $user = User::factory()->create();
