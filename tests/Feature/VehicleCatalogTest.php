@@ -301,13 +301,19 @@ class VehicleCatalogTest extends TestCase
 
     #[TestWith(['abc'])]
     #[TestWith(['+1'])]
-    #[TestWith(['9223372036854775807'])]
     #[TestWith(['9223372036854775808'])]
     public function test_request_routes_return_404_for_malformed_vehicle_ids(string $vehicleId): void
     {
         $this->get('/solicitud/'.$vehicleId)->assertNotFound();
         $this->post('/solicitud/'.$vehicleId, $this->contact())->assertNotFound();
         $this->assertDatabaseCount('reservation_requests', 0);
+    }
+
+    public function test_request_page_accepts_the_largest_bigint_vehicle_id(): void
+    {
+        $this->vehicle()->forceFill(['id' => PHP_INT_MAX])->save();
+
+        $this->get($this->requestUrl(PHP_INT_MAX))->assertOk();
     }
 
     public function test_request_page_uses_the_real_catalog_vehicle(): void
