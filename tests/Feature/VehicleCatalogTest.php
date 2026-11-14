@@ -277,7 +277,8 @@ class VehicleCatalogTest extends TestCase
         $this->get($url)->assertInertia(fn (Assert $page) => $page->component('RequestRental')->where('vehicle.id', $vehicle->id)
             ->where('period.start_date', '2026-10-02')->where('period.end_date', '2026-10-06')->where('period.start_time', '13:00')->where('period.end_time', '18:00')->where('days', 4));
         $vehicle->update(['is_active' => false]);
-        $this->get($url)->assertNotFound();
+        $this->get($url)->assertRedirect()->assertSessionHas('notice');
+        $this->get('/solicitud/'.$vehicle->id)->assertNotFound();
         $this->get($this->requestUrl(9999))->assertNotFound();
     }
 
@@ -430,15 +431,63 @@ class VehicleCatalogTest extends TestCase
         $url = $this->requestUrl($vehicle->id);
         $this->post($url, ['correo' => 'invalid', 'rut' => 'invalid'])->assertSessionHasErrors(['nombre', 'apellido', 'rut', 'correo', 'telefono']);
         $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'reserved']);
-        $this->post($url, $this->contact())->assertSessionHasErrors('availability');
+        $this->post($url, $this->contact())->assertRedirect()->assertSessionHas('notice')->assertSessionHasNoErrors();
         $this->assertDatabaseCount('reservation_requests', 0);
+    }
+
+    public function test_vehicle_reserved_while_the_form_is_open_returns_the_client_to_the_catalog(): void
+    {
+        $vehicle = $this->vehicle();
+
+        $this->assertLostVehicleReturnsToCatalog($vehicle, fn () => $this->rental([
+            'vehicle_id' => $vehicle->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-08', 'status' => 'reserved',
+        ]));
+    }
+
+    public function test_vehicle_deactivated_while_the_form_is_open_returns_the_client_to_the_catalog(): void
+    {
+        $vehicle = $this->vehicle();
+
+        $this->assertLostVehicleReturnsToCatalog($vehicle, fn () => $vehicle->update(['is_active' => false]));
+    }
+
+    public function test_lost_vehicle_returns_to_the_catalog_even_with_invalid_contact(): void
+    {
+        $vehicle = $this->vehicle();
+
+        $this->assertLostVehicleReturnsToCatalog($vehicle, fn () => $vehicle->update(['is_active' => false]), ['correo' => 'invalid']);
+    }
+
+    public function test_vehicle_lost_after_the_first_check_with_invalid_contact_returns_to_the_catalog(): void
+    {
+        $vehicle = $this->vehicle();
+        $url = $this->requestUrl($vehicle->id);
+        $this->get($url)->assertOk();
+
+        $this->from($url)->post($url, ['correo' => 'invalid'])->assertRedirect($url)->assertSessionHasErrors('correo');
+        $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-08', 'status' => 'reserved']);
+
+        $location = $this->get($url)->assertRedirect()->assertSessionHas('notice')->headers->get('Location');
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        $this->assertEqualsCanonicalizing(['start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00'], $query);
+        $this->get($location)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('flash.notice', fn (string $notice): bool => str_contains($notice, 'Elige otro vehículo'))
+            ->has('vehicles.data', 0));
+        $this->assertDatabaseCount('reservation_requests', 0);
+    }
+
+    public function test_contact_errors_stay_on_the_form_while_the_vehicle_is_available(): void
+    {
+        $vehicle = $this->vehicle();
+
+        $this->post($this->requestUrl($vehicle->id), ['correo' => 'invalid'])->assertSessionHasErrors(['nombre', 'correo'])->assertSessionMissing('notice');
     }
 
     public function test_scheduled_maintenance_blocks_public_requests_and_later_staff_approval(): void
     {
         $submissionVehicle = $this->vehicle();
         $this->maintenance(['vehicle_id' => $submissionVehicle->id, 'status' => 'scheduled', 'due_on' => '2026-10-05']);
-        $this->post($this->requestUrl($submissionVehicle->id), $this->contact())->assertSessionHasErrors('availability');
+        $this->post($this->requestUrl($submissionVehicle->id), $this->contact())->assertRedirect()->assertSessionHas('notice')->assertSessionHasNoErrors();
         $this->assertDatabaseCount('reservation_requests', 0);
 
         $request = $this->pendingRequest();
@@ -1181,7 +1230,7 @@ class VehicleCatalogTest extends TestCase
             'vehicle' => $vehicle->id, 'start_date' => '2026-10-03', 'end_date' => '2026-10-05', 'start_time' => '09:00', 'end_time' => '18:00',
         ]);
 
-        $this->post($url, $this->contact())->assertSessionHasErrors('availability');
+        $this->post($url, $this->contact())->assertRedirect()->assertSessionHas('notice')->assertSessionHasNoErrors();
         $this->assertDatabaseCount('reservation_requests', 0);
     }
 
@@ -1654,6 +1703,30 @@ class VehicleCatalogTest extends TestCase
         return ReservationRequest::create(['vehicle_id' => $this->vehicle()->id, 'contact_first_name' => 'Ana', 'contact_last_name' => 'Pérez',
             'contact_rut' => '123456789', 'contact_email' => 'ana@example.com', 'contact_phone' => '+56 9 1234 5678',
             'start_date' => $start, 'end_date' => $end, 'start_time' => '13:00', 'end_time' => Carbon::parse($end)->isSaturday() ? '14:00' : '18:00', 'status' => 'pending']);
+    }
+
+    private function assertLostVehicleReturnsToCatalog(Vehicle $vehicle, callable $loseAvailability, ?array $contact = null): void
+    {
+        Mail::fake();
+        $staff = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $alternative = $this->vehicle('Sedán');
+        $url = $this->requestUrl($vehicle->id);
+        $this->get($url)->assertOk();
+
+        $loseAvailability();
+        $location = $this->post($url, $contact ?? $this->contact())->assertRedirect()->assertSessionHas('notice')->assertSessionHasNoErrors()->headers->get('Location');
+
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        $this->assertEqualsCanonicalizing(['start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00'], $query);
+        $this->get($location)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('Home')
+            ->where('flash.notice', fn (string $notice): bool => str_contains($notice, 'Elige otro vehículo'))
+            ->where('filters.start_date', '2026-10-02')->where('filters.end_date', '2026-10-06')
+            ->where('filters.start_time', '13:00')->where('filters.end_time', '18:00')
+            ->has('vehicles.data', 1)->where('vehicles.data.0.id', $alternative->id));
+        $this->assertDatabaseCount('reservation_requests', 0);
+        Mail::assertNothingQueued();
+        $this->assertSame(0, $staff->notifications()->count());
     }
 
     private function requestUrl(int $vehicleId): string

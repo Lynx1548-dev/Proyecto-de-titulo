@@ -85,9 +85,8 @@ class VehicleCatalogController extends Controller
 
     public function requestRental(Request $request, Vehicle $vehicle): Response|RedirectResponse
     {
-        abort_unless($vehicle->is_active, 404);
-
         if (! $request->query('signature')) {
+            abort_unless($vehicle->is_active, 404);
             $period = $request->session()->get('catalog.period');
 
             if (! $period || $period['start_date'] < now(config('app.business_timezone'))->toDateString()) {
@@ -101,7 +100,11 @@ class VehicleCatalogController extends Controller
 
         abort_unless($request->hasValidSignature(), 403);
         $period = ReservationRequestController::selectedPeriod($request);
-        abort_unless(Vehicle::query()->whereKey($vehicle->id)->availableBetween($period['start_date'], $period['end_date'], $period['start_time'])->exists(), 409, 'El vehículo ya no está disponible. Vuelve al catálogo para elegir otro.');
+
+        if (! ReservationRequestController::isAvailable($vehicle, $period)) {
+            return ReservationRequestController::backToCatalog($period);
+        }
+
         $vehicle->load(['vehicleVersion.vehicleModel.brand', 'vehicleVersion.vehicleModel.vehicleCategory']);
 
         return Inertia::render('RequestRental', [
