@@ -268,6 +268,16 @@ class VehicleCatalogTest extends TestCase
         $this->get('/?start_date=2026-09-30&end_date=2026-10-01')->assertSessionHasErrors('start_date');
         $this->get('/?start_date=2026-10-05&end_date=2026-10-04')->assertSessionHasErrors('end_date');
         $this->get('/?end_date=not-a-date')->assertSessionHasErrors('end_date');
+        $this->get('/?start_date[]=2026-10-02&end_date=2026-09-30')->assertSessionHasErrors(['start_date', 'end_date']);
+    }
+
+    #[TestWith(['abc'])]
+    #[TestWith(['9223372036854775808'])]
+    public function test_request_routes_return_404_for_malformed_vehicle_ids(string $vehicleId): void
+    {
+        $this->get('/solicitud/'.$vehicleId)->assertNotFound();
+        $this->post('/solicitud/'.$vehicleId, $this->contact())->assertNotFound();
+        $this->assertDatabaseCount('reservation_requests', 0);
     }
 
     public function test_request_page_uses_the_real_catalog_vehicle(): void
