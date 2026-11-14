@@ -268,10 +268,16 @@ class VehicleCatalogTest extends TestCase
         $this->get('/?start_date=2026-09-30&end_date=2026-10-01')->assertSessionHasErrors('start_date');
         $this->get('/?start_date=2026-10-05&end_date=2026-10-04')->assertSessionHasErrors('end_date');
         $this->get('/?end_date=not-a-date')->assertSessionHasErrors('end_date');
+        $this->get('/?start_date=2026-10-05&end_date=2026-10-05')->assertSessionDoesntHaveErrors(['start_date', 'end_date']);
         $this->get('/?start_date[]=2026-10-02&end_date=2026-09-30')->assertSessionHasErrors(['start_date', 'end_date']);
+        $this->get('/?start_date=2026-10-0%002&end_date=2026-10-03')->assertSessionHasErrors('start_date')->assertSessionDoesntHaveErrors('end_date');
+        $this->get('/?end_date=2026-10-0%003')->assertSessionHasErrors('end_date');
+        $this->get('/?start_date=2026-11-31&end_date=2026-11-30')->assertSessionHasErrors('start_date')->assertSessionDoesntHaveErrors('end_date');
     }
 
     #[TestWith(['abc'])]
+    #[TestWith(['+1'])]
+    #[TestWith(['9223372036854775807'])]
     #[TestWith(['9223372036854775808'])]
     public function test_request_routes_return_404_for_malformed_vehicle_ids(string $vehicleId): void
     {
@@ -523,6 +529,10 @@ class VehicleCatalogTest extends TestCase
         $this->actingAs(User::factory()->create());
         Livewire::test(ListReservationRequests::class)->assertSuccessful()->assertCanSeeTableRecords([$reservation])
             ->assertSee('Pendiente')->assertSee('13:00:00')->assertSee('18:00:00');
+        foreach (['abc', '9223372036854775808'] as $malformedId) {
+            $this->get('/admin/reservation-requests/'.$malformedId)->assertNotFound();
+        }
+        $this->get('/admin/reservation-requests/'.$reservation->id)->assertOk();
         Livewire::test(ViewReservationRequest::class, ['record' => $reservation->id])->assertSuccessful()
             ->assertSee('ana@example.com')->assertSee('02/10/2026')->assertSee('Av. República 123, Limache')
             ->assertSee('Hora de retiro pactada')->assertSee('Hora de devolución pactada')->assertSee('13:00:00')->assertSee('18:00:00');

@@ -42,6 +42,7 @@ class CustomersTest extends TestCase
         $this->assertFalse(CustomerResource::canCreate());
         $this->get('/admin/customers/create')->assertNotFound();
         $this->get('/admin/customers/9223372036854775808')->assertNotFound();
+        $this->get('/admin/customers/abc/edit')->assertNotFound();
         $this->get('/admin/customers')->assertOk();
         $this->get('/admin/customers/'.$customer->id)->assertOk();
         $this->get('/admin/customers/'.$customer->id.'/edit')->assertOk();

@@ -9,9 +9,8 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', [VehicleCatalogController::class, 'index'])->name('home');
 
-// Malformed or out-of-range IDs must 404 here instead of failing PostgreSQL's bigint cast.
-Route::get('/solicitud/{vehicle}', [VehicleCatalogController::class, 'requestRental'])->name('rental.request')->where('vehicle', '[1-9][0-9]{0,17}');
-Route::post('/solicitud/{vehicle}', [ReservationRequestController::class, 'store'])->middleware(['signed', 'throttle:10,1'])->where('vehicle', '[1-9][0-9]{0,17}');
+Route::get('/solicitud/{vehicle}', [VehicleCatalogController::class, 'requestRental'])->name('rental.request');
+Route::post('/solicitud/{vehicle}', [ReservationRequestController::class, 'store'])->middleware(['signed', 'throttle:10,1']);
 
 Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::post('/session/activity', fn () => response()->noContent())->name('session.activity');
