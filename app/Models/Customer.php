@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ResolvesPositiveIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Customer extends Model
 {
-    use SoftDeletes;
+    use ResolvesPositiveIntegerRouteKeys, SoftDeletes;
 
     protected $fillable = ['rut', 'first_name', 'last_name', 'email', 'phone', 'address'];
 

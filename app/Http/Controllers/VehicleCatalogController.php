@@ -19,13 +19,15 @@ class VehicleCatalogController extends Controller
     public function index(Request $request): Response
     {
         $today = now(config('app.business_timezone'))->toDateString();
+        $startDateInput = $request->input('start_date');
+        $endDateMinimum = validator(['start_date' => $startDateInput], ['start_date' => 'date_format:Y-m-d'])->passes() ? $startDateInput : $today;
         $filters = array_merge([
             'pickup_location' => 'Limache', 'start_date' => $today, 'end_date' => $today, 'start_time' => '', 'end_time' => '',
             'transmission' => '', 'category' => '', 'min_price' => '', 'max_price' => '',
         ], $request->validate([
             'pickup_location' => ['nullable', Rule::in(['Limache'])],
-            'start_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.$today],
-            'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.($request->input('start_date') ?: $today)],
+            'start_date' => ['bail', 'nullable', 'date_format:Y-m-d', 'after_or_equal:'.$today],
+            'end_date' => ['bail', 'nullable', 'date_format:Y-m-d', 'after_or_equal:'.$endDateMinimum],
             'start_time' => ['nullable', 'date_format:H:i'],
             'end_time' => ['nullable', 'date_format:H:i'],
             'transmission' => ['nullable', 'string', 'max:50'],

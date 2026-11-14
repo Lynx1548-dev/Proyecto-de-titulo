@@ -35,6 +35,16 @@ class EmployeesTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
     }
 
+    public function test_edit_page_returns_404_for_malformed_employee_ids(): void
+    {
+        $employee = User::factory()->create(['role' => 'employee', 'is_active' => true]);
+
+        foreach (['abc', '9223372036854775808'] as $malformedId) {
+            $this->get('/admin/employees/'.$malformedId.'/edit')->assertNotFound();
+        }
+        $this->get('/admin/employees/'.$employee->id.'/edit')->assertOk();
+    }
+
     public function test_administrator_can_create_employee_without_profile_photo(): void
     {
         $this->freezeTime();

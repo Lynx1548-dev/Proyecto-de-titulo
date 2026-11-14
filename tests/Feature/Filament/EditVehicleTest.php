@@ -38,6 +38,17 @@ class EditVehicleTest extends TestCase
         $this->actingAs(User::factory()->create());
     }
 
+    public function test_edit_page_returns_404_for_malformed_vehicle_ids(): void
+    {
+        $this->withoutVite();
+        $vehicle = $this->createVehicle();
+
+        foreach (['abc', '9223372036854775808'] as $malformedId) {
+            $this->get('/admin/vehicles/'.$malformedId.'/edit')->assertNotFound();
+        }
+        $this->get('/admin/vehicles/'.$vehicle->id.'/edit')->assertOk();
+    }
+
     public static function supportedRasterPhotos(): array
     {
         return [
