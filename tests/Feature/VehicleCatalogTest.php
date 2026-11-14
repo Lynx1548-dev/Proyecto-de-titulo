@@ -277,7 +277,8 @@ class VehicleCatalogTest extends TestCase
         $this->get($url)->assertInertia(fn (Assert $page) => $page->component('RequestRental')->where('vehicle.id', $vehicle->id)
             ->where('period.start_date', '2026-10-02')->where('period.end_date', '2026-10-06')->where('period.start_time', '13:00')->where('period.end_time', '18:00')->where('days', 4));
         $vehicle->update(['is_active' => false]);
-        $this->get($url)->assertNotFound();
+        $this->get($url)->assertRedirect()->assertSessionHas('notice');
+        $this->get('/solicitud/'.$vehicle->id)->assertNotFound();
         $this->get($this->requestUrl(9999))->assertNotFound();
     }
 
@@ -455,6 +456,24 @@ class VehicleCatalogTest extends TestCase
         $vehicle = $this->vehicle();
 
         $this->assertLostVehicleReturnsToCatalog($vehicle, fn () => $vehicle->update(['is_active' => false]), ['correo' => 'invalid']);
+    }
+
+    public function test_vehicle_lost_after_the_first_check_with_invalid_contact_returns_to_the_catalog(): void
+    {
+        $vehicle = $this->vehicle();
+        $url = $this->requestUrl($vehicle->id);
+        $this->get($url)->assertOk();
+
+        $this->from($url)->post($url, ['correo' => 'invalid'])->assertRedirect($url)->assertSessionHasErrors('correo');
+        $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-08', 'status' => 'reserved']);
+
+        $location = $this->get($url)->assertRedirect()->assertSessionHas('notice')->headers->get('Location');
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        $this->assertEqualsCanonicalizing(['start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00'], $query);
+        $this->get($location)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('flash.notice', fn (string $notice): bool => str_contains($notice, 'Elige otro vehículo'))
+            ->has('vehicles.data', 0));
+        $this->assertDatabaseCount('reservation_requests', 0);
     }
 
     public function test_contact_errors_stay_on_the_form_while_the_vehicle_is_available(): void

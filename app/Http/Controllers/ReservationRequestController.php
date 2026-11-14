@@ -27,8 +27,8 @@ class ReservationRequestController extends Controller
         $period = self::selectedPeriod($request);
 
         // Checked before contact validation so a lost vehicle never bounces back to its now-unavailable form.
-        if (! $this->isAvailable($vehicle, $period)) {
-            return $this->backToCatalog($period);
+        if (! self::isAvailable($vehicle, $period)) {
+            return self::backToCatalog($period);
         }
 
         $contact = $request->validate([
@@ -50,7 +50,7 @@ class ReservationRequestController extends Controller
         $isAvailable = DB::transaction(function () use ($vehicle, $period, $contact): bool {
             Vehicle::query()->whereKey($vehicle->id)->lockForUpdate()->firstOrFail();
 
-            if (! $this->isAvailable($vehicle, $period)) {
+            if (! self::isAvailable($vehicle, $period)) {
                 return false;
             }
 
@@ -95,20 +95,20 @@ class ReservationRequestController extends Controller
         });
 
         if (! $isAvailable) {
-            return $this->backToCatalog($period);
+            return self::backToCatalog($period);
         }
 
         return redirect()->route('home', $period)->with('success', 'Solicitud recibida. Nuestro equipo la revisará y se pondrá en contacto contigo.');
     }
 
     /** @param  array{start_date: string, end_date: string, start_time: string, end_time: string}  $period */
-    private function isAvailable(Vehicle $vehicle, array $period): bool
+    public static function isAvailable(Vehicle $vehicle, array $period): bool
     {
         return Vehicle::query()->whereKey($vehicle->id)->availableBetween($period['start_date'], $period['end_date'], $period['start_time'])->exists();
     }
 
     /** @param  array{start_date: string, end_date: string, start_time: string, end_time: string}  $period */
-    private function backToCatalog(array $period): RedirectResponse
+    public static function backToCatalog(array $period): RedirectResponse
     {
         return redirect()->route('home', $period)->with('notice', 'Este vehículo ya no está disponible en las fechas seleccionadas. Elige otro vehículo del catálogo.');
     }
