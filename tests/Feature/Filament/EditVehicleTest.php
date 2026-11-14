@@ -388,7 +388,7 @@ class EditVehicleTest extends TestCase
         $this->post($url, [
             'nombre' => 'Ana', 'apellido' => 'Pérez', 'rut' => '12.345.678-9',
             'correo' => 'ana@example.com', 'telefono' => '+56 9 1234 5678',
-        ])->assertSessionHasErrors('availability');
+        ])->assertRedirect()->assertSessionHas('notice')->assertSessionHasNoErrors();
         $this->assertDatabaseCount('reservation_requests', 0);
     }
 
