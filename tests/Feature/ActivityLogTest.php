@@ -21,14 +21,15 @@ use App\Services\ActivityRecorder;
 use App\Services\RentalWorkflow;
 use App\Services\VehicleMaintenance;
 use Filament\Facades\Filament;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 use Tests\TestCase;
 
 class ActivityLogTest extends TestCase
 {
-    use DatabaseMigrations;
+    use RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -91,27 +92,58 @@ class ActivityLogTest extends TestCase
     {
         $actor = User::factory()->create();
         $timestamp = now()->toDateTimeString();
+        $migration = require database_path('migrations/2026_11_13_232643_add_actor_id_at_event_to_activity_logs_table.php');
+        $migration->down();
+
         $attributedId = DB::table('activity_logs')->insertGetId([
             'actor_id' => $actor->id,
-            'actor_id_at_event' => null,
             'action' => 'updated',
             'created_at' => $timestamp,
             'updated_at' => $timestamp,
         ]);
         $anonymousId = DB::table('activity_logs')->insertGetId([
             'actor_id' => null,
-            'actor_id_at_event' => null,
             'action' => 'login.failed',
             'created_at' => $timestamp,
             'updated_at' => $timestamp,
         ]);
-        $migration = require database_path('migrations/2026_11_13_232643_add_actor_id_at_event_to_activity_logs_table.php');
-
-        $migration->down();
         $migration->up();
 
         $this->assertDatabaseHas('activity_logs', ['id' => $attributedId, 'actor_id' => $actor->id, 'actor_id_at_event' => $actor->id]);
         $this->assertDatabaseHas('activity_logs', ['id' => $anonymousId, 'actor_id' => null, 'actor_id_at_event' => null]);
+    }
+
+    public function test_legacy_activity_preserves_the_actor_id_after_account_deletion(): void
+    {
+        $actor = User::factory()->create();
+        $entryId = DB::table('activity_logs')->insertGetId([
+            'actor_id' => $actor->id,
+            'action' => 'updated',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $actor->delete();
+
+        $this->assertDatabaseHas('activity_logs', ['id' => $entryId, 'actor_id' => null, 'actor_id_at_event' => $actor->id]);
+    }
+
+    public function test_migration_rollback_preserves_historical_ids_for_deleted_accounts(): void
+    {
+        $actor = User::factory()->create();
+        app(ActivityRecorder::class)->record('updated', null, $actor->id);
+        $actor->delete();
+        $migration = require database_path('migrations/2026_11_13_232643_add_actor_id_at_event_to_activity_logs_table.php');
+
+        try {
+            $migration->down();
+            $this->fail('The migration removed irreplaceable historical actor IDs.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('Cannot remove historical actor IDs', $exception->getMessage());
+        }
+
+        $this->assertTrue(Schema::hasColumn('activity_logs', 'actor_id_at_event'));
+        $this->assertDatabaseHas('activity_logs', ['action' => 'updated', 'actor_id' => null, 'actor_id_at_event' => $actor->id]);
     }
 
     public function test_business_workflows_record_the_supported_resource_types(): void
