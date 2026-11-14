@@ -44,6 +44,12 @@ class WorkflowConcurrencyTest extends TestCase
         $this->assertTrue(function_exists('pcntl_fork') && function_exists('posix_kill'), 'Concurrency regression requires pcntl and posix.');
     }
 
+    protected function afterRefreshingDatabase(): void
+    {
+        // Discard test activity before rolling back the migration that preserves historical actor IDs.
+        $this->beforeApplicationDestroyed(fn () => DB::table('activity_logs')->truncate());
+    }
+
     protected function tearDown(): void
     {
         foreach ($this->workers as $pid => $stream) {
