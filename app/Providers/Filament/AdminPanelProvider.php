@@ -6,7 +6,6 @@ use App\Filament\Auth\EditProfile;
 use App\Filament\Auth\Login;
 use App\Filament\Auth\RequestPasswordReset;
 use App\Filament\Auth\ResetPassword;
-use App\Http\Middleware\ActivateDueMaintenances;
 use App\Http\Middleware\ExpireInactiveSession;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -68,7 +67,6 @@ class AdminPanelProvider extends PanelProvider
                 DispatchServingFilamentEvent::class,
             ])
             ->authMiddleware([Authenticate::class], isPersistent: true)
-            ->authMiddleware([ExpireInactiveSession::class])
-            ->authMiddleware([ActivateDueMaintenances::class], isPersistent: true);
+            ->authMiddleware([ExpireInactiveSession::class]);
     }
 }

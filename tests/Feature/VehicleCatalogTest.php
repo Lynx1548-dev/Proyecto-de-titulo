@@ -1347,7 +1347,7 @@ class VehicleCatalogTest extends TestCase
         Livewire::test(ListMaintenances::class)->assertCanSeeTableRecords([$maintenance])
             ->searchTable('toyota')->assertCanSeeTableRecords([$maintenance]);
         $this->travel(2)->days();
-        $this->get('/admin/rentals')->assertOk();
+        $this->artisan('maintenances:activate-due')->assertSuccessful();
         Livewire::test(ListMaintenances::class)->assertCanSeeTableRecords([$maintenance]);
         $this->assertDatabaseCount('maintenances', 1);
         $this->assertSame('En curso', $maintenance->fresh()->displayStatus());
@@ -1380,7 +1380,7 @@ class VehicleCatalogTest extends TestCase
         $this->assertDatabaseCount('maintenances', 0);
     }
 
-    public function test_admin_maintenance_alerts_only_run_due_activation_once_per_page_load(): void
+    public function test_panel_requests_leave_due_maintenances_to_the_scheduler(): void
     {
         $vehicle = $this->vehicle();
         $user = User::factory()->create(['role' => 'admin', 'is_active' => true]);
@@ -1401,7 +1401,9 @@ class VehicleCatalogTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($user)->get('/admin/rentals')->assertOk();
 
-        $this->assertSame(1, $activationQueries);
+        $this->assertSame(0, $activationQueries);
+        $this->assertSame('scheduled', $maintenance->fresh()->status);
+        $this->artisan('maintenances:activate-due')->assertSuccessful();
         $this->assertSame('in_progress', $maintenance->fresh()->status);
     }
 
