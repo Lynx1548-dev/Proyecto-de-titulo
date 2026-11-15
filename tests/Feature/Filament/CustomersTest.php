@@ -189,7 +189,7 @@ class CustomersTest extends TestCase
         Livewire::test(EditCustomer::class, ['record' => $customer->id])->fillForm(['rut' => '98.765.432-1'])
             ->call('save')->assertHasFormErrors(['rut' => 'El dígito verificador del RUT no es válido.']);
         $this->assertSame('12.345.678-9', $customer->fresh()->rut);
-        foreach (['12.345.678-5' => '123456785', '10.000.013-k' => '10000013K'] as $rut => $stored) {
+        foreach (['12.345.678-5' => '123456785', '10.000.013-k' => '10000013K', '12.345.675-0' => '123456750'] as $rut => $stored) {
             Livewire::test(EditCustomer::class, ['record' => $customer->id])->fillForm(['rut' => $rut])->call('save')->assertHasNoFormErrors();
             $this->assertSame($stored, $customer->fresh()->rut);
         }
