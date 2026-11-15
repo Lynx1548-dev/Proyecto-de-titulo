@@ -27,4 +27,29 @@ class Customer extends Model
     {
         return strtoupper(str_replace(['.', '-', ' '], '', trim($rut)));
     }
+
+    /**
+     * Checks the RUT check digit with the modulo 11 algorithm, where 10 is written as K and 11 as 0.
+     */
+    public static function hasValidRutCheckDigit(string $rut): bool
+    {
+        $rut = self::normalizeRut($rut);
+
+        if (! preg_match('/^(\d+)([\dK])$/', $rut, $parts)) {
+            return false;
+        }
+
+        $sum = 0;
+        foreach (array_reverse(str_split($parts[1])) as $index => $digit) {
+            $sum += (int) $digit * (2 + $index % 6);
+        }
+
+        $expected = 11 - $sum % 11;
+
+        return $parts[2] === match ($expected) {
+            10 => 'K',
+            11 => '0',
+            default => (string) $expected,
+        };
+    }
 }

@@ -4,10 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Filament\Resources\ReservationRequests\ReservationRequestResource;
 use App\Mail\ReservationRequestStatusMail;
+use App\Models\Customer;
 use App\Models\ReservationRequest;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Services\RentalPeriod;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Http\RedirectResponse;
@@ -34,7 +36,12 @@ class ReservationRequestController extends Controller
         $contact = $request->validate([
             'nombre' => ['required', 'string', 'max:150'],
             'apellido' => ['required', 'string', 'max:150'],
-            'rut' => ['required', 'string', 'max:20', 'regex:/^(?:\d{1,2}(?:\.\d{3}){2}|\d{7,8})-?[\dkK]$/'],
+            'rut' => ['bail', 'required', 'string', 'max:20', 'regex:/^(?:\d{1,2}(?:\.\d{3}){2}|\d{7,8})-?[\dkK]$/',
+                function (string $attribute, string $value, Closure $fail): void {
+                    if (! Customer::hasValidRutCheckDigit($value)) {
+                        $fail('El dígito verificador del RUT no es válido.');
+                    }
+                }],
             'correo' => ['required', 'email', 'max:255'],
             'telefono' => ['required', 'string', 'min:7', 'max:30'],
             'direccion' => ['nullable', 'string', 'max:255'],
@@ -42,7 +49,7 @@ class ReservationRequestController extends Controller
             '*.required' => 'Este campo es obligatorio.',
             '*.max' => 'Este campo no puede superar :max caracteres.',
             'correo.email' => 'Ingresa un correo electrónico válido.',
-            'rut.regex' => 'Ingresa un RUT válido, por ejemplo 12.345.678-9.',
+            'rut.regex' => 'Ingresa un RUT válido, por ejemplo 12.345.678-5.',
             'telefono.min' => 'Ingresa un teléfono válido.',
             'direccion.string' => 'Ingresa una dirección válida.',
         ]);

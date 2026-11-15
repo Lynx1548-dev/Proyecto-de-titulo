@@ -2,7 +2,7 @@ function CustomerForm({ titulo, formData, handleChange, errors = {}, required = 
   const fields = [
     { name: 'nombre', label: 'Nombre', type: 'text', placeholder: 'Ingrese su nombre', maxLength: 150 },
     { name: 'apellido', label: 'Apellido', type: 'text', placeholder: 'Ingrese su apellido', maxLength: 150 },
-    { name: 'rut', label: 'RUT', type: 'text', placeholder: '12.345.678-9', maxLength: 20 },
+    { name: 'rut', label: 'RUT', type: 'text', placeholder: '12.345.678-5', maxLength: 20 },
     { name: 'correo', label: 'Correo electrónico', type: 'email', placeholder: 'correo@ejemplo.cl', maxLength: 255 },
     { name: 'telefono', label: 'Teléfono', type: 'tel', placeholder: '+56 9 1234 5678', maxLength: 30 },
     ...(includeAddress ? [{ name: 'direccion', label: 'Dirección (opcional)', type: 'text', placeholder: 'Calle, número y comuna', maxLength: 255, required: false }] : []),

@@ -45,6 +45,11 @@ class CustomerResource extends Resource
                 TextInput::make('rut')->label('RUT')->required()->maxLength(20)->regex('/^[0-9.\- ]+[0-9kK]$/')
                     ->dehydrateStateUsing(fn (string $state) => Customer::normalizeRut($state))
                     ->rules([fn (?Customer $record) => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
+                        // Historical records may carry a wrong check digit; only a changed RUT must be valid.
+                        $isUnchanged = $record && Customer::normalizeRut($record->rut) === Customer::normalizeRut($value);
+                        if (! $isUnchanged && ! Customer::hasValidRutCheckDigit($value)) {
+                            $fail('El dígito verificador del RUT no es válido.');
+                        }
                         if (Customer::withTrashed()->whereRaw("UPPER(REPLACE(REPLACE(REPLACE(rut, '.', ''), '-', ''), ' ', '')) = ?", [Customer::normalizeRut($value)])
                             ->when($record, fn ($query) => $query->whereKeyNot($record->id))->exists()) {
                             $fail('Este RUT ya pertenece a otro cliente.');

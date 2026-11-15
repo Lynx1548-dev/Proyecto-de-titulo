@@ -82,14 +82,14 @@ class CustomersTest extends TestCase
     {
         $this->freezeTime();
         $customer = $this->customer();
-        $other = $this->customer('98.765.432-1', 'Juan');
-        Livewire::test(EditCustomer::class, ['record' => $customer->id])->fillForm(['rut' => '987654321'])
-            ->call('save')->assertHasFormErrors(['rut']);
+        $other = $this->customer('98.765.432-5', 'Juan');
+        Livewire::test(EditCustomer::class, ['record' => $customer->id])->fillForm(['rut' => '987654325'])
+            ->call('save')->assertHasFormErrors(['rut' => 'Este RUT ya pertenece a otro cliente.']);
         Livewire::test(EditCustomer::class, ['record' => $customer->id])->fillForm([
             'first_name' => 'Ana María', 'rut' => '12.345.678-9', 'email' => 'ANA@EXAMPLE.COM', 'phone' => '999999999', 'address' => 'Limache',
         ])->call('save')->assertHasNoFormErrors()->assertRedirect(CustomerResource::getUrl('index'));
         $this->assertDatabaseHas('customers', ['id' => $customer->id, 'first_name' => 'Ana María', 'rut' => '123456789', 'email' => 'ana@example.com', 'address' => 'Limache']);
-        $this->assertSame('98.765.432-1', $other->fresh()->rut);
+        $this->assertSame('98.765.432-5', $other->fresh()->rut);
         $entry = ActivityLog::query()->where('subject_type', 'Customer')->where('subject_id', $customer->id)->where('action', 'updated')->sole();
         $this->assertSame(auth()->id(), $entry->actor_id);
         $this->assertSame(now()->timestamp, $entry->created_at->timestamp);
@@ -181,6 +181,18 @@ class CustomersTest extends TestCase
         $this->actingAs(User::factory()->create(['is_active' => false]));
         $this->get('/admin/customers')->assertForbidden();
         $this->assertFalse(CustomerResource::canEdit($customer));
+    }
+
+    public function test_replacing_a_historical_rut_requires_a_valid_check_digit(): void
+    {
+        $customer = $this->customer();
+        Livewire::test(EditCustomer::class, ['record' => $customer->id])->fillForm(['rut' => '98.765.432-1'])
+            ->call('save')->assertHasFormErrors(['rut' => 'El dígito verificador del RUT no es válido.']);
+        $this->assertSame('12.345.678-9', $customer->fresh()->rut);
+        foreach (['12.345.678-5' => '123456785', '10.000.013-k' => '10000013K'] as $rut => $stored) {
+            Livewire::test(EditCustomer::class, ['record' => $customer->id])->fillForm(['rut' => $rut])->call('save')->assertHasNoFormErrors();
+            $this->assertSame($stored, $customer->fresh()->rut);
+        }
     }
 
     private function customer(string $rut = '12.345.678-9', string $name = 'Ana'): Customer
