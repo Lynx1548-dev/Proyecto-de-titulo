@@ -397,7 +397,7 @@ class EditVehicleTest extends TestCase
             'vehicle' => $vehicle->id, 'start_date' => $startDate, 'end_date' => $endDate, 'start_time' => '09:00', 'end_time' => Carbon::parse($endDate)->isSaturday() ? '14:00' : '18:00',
         ]);
         $this->post($url, [
-            'nombre' => 'Ana', 'apellido' => 'Pérez', 'rut' => '12.345.678-9',
+            'nombre' => 'Ana', 'apellido' => 'Pérez', 'rut' => '12.345.678-5',
             'correo' => 'ana@example.com', 'telefono' => '+56 9 1234 5678',
         ])->assertRedirect()->assertSessionHas('notice')->assertSessionHasNoErrors();
         $this->assertDatabaseCount('reservation_requests', 0);

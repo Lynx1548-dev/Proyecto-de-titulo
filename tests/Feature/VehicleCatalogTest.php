@@ -318,7 +318,7 @@ class VehicleCatalogTest extends TestCase
         $this->assertDatabaseHas('reservation_requests', [
             'vehicle_id' => $vehicle->id, 'contact_first_name' => 'Ana', 'contact_last_name' => 'Pérez',
             'contact_email' => 'ana@example.com', 'contact_phone' => '+56 9 1234 5678',
-            'contact_rut' => '123456789', 'start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00', 'status' => 'pending',
+            'contact_rut' => '123456785', 'start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00', 'status' => 'pending',
             'resolved_by_user_id' => null, 'resolved_at' => null,
             'contact_address' => 'Av. República 123, Limache',
         ]);
@@ -449,6 +449,15 @@ class VehicleCatalogTest extends TestCase
         $this->rental(['vehicle_id' => $vehicle->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'reserved']);
         $this->post($url, $this->contact())->assertRedirect()->assertSessionHas('notice')->assertSessionHasNoErrors();
         $this->assertDatabaseCount('reservation_requests', 0);
+    }
+
+    public function test_requests_with_a_wrong_rut_check_digit_are_rejected_and_k_is_accepted(): void
+    {
+        $url = $this->requestUrl($this->vehicle()->id);
+        $this->post($url, ['rut' => '12.345.678-9'] + $this->contact())->assertSessionHasErrors(['rut' => 'El dígito verificador del RUT no es válido.']);
+        $this->assertDatabaseCount('reservation_requests', 0);
+        $this->post($url, ['rut' => '10.000.013-k'] + $this->contact())->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('reservation_requests', ['contact_rut' => '10000013K']);
     }
 
     public function test_vehicle_reserved_while_the_form_is_open_returns_the_client_to_the_catalog(): void
@@ -1574,12 +1583,13 @@ class VehicleCatalogTest extends TestCase
         $workflow = app(RentalWorkflow::class);
         $rental = $workflow->approve($request, $user->id);
         $this->assertSame('Av. República 123, Limache', $rental->customer->address);
-        $nextRequest = $this->pendingRequest();
+        $nextRequest = $this->pendingRequest(rut: $request->contact_rut);
         $nextRequest->update(['contact_address' => 'Los Aromos 456, Limache']);
         $nextRental = $workflow->approve($nextRequest, $user->id);
         $this->assertSame($rental->customer_id, $nextRental->customer_id);
         $this->assertSame('Los Aromos 456, Limache', $nextRental->customer->address);
-        $lastRental = $workflow->approve($this->pendingRequest(), $user->id);
+        $lastRental = $workflow->approve($this->pendingRequest(rut: $request->contact_rut), $user->id);
+        $this->assertSame($rental->customer_id, $lastRental->customer_id);
         $this->assertSame('Los Aromos 456, Limache', $lastRental->customer->address);
     }
 
@@ -1720,10 +1730,10 @@ class VehicleCatalogTest extends TestCase
         ]);
     }
 
-    private function pendingRequest(string $start = '2026-10-02', string $end = '2026-10-06'): ReservationRequest
+    private function pendingRequest(string $start = '2026-10-02', string $end = '2026-10-06', string $rut = '123456789'): ReservationRequest
     {
         return ReservationRequest::create(['vehicle_id' => $this->vehicle()->id, 'contact_first_name' => 'Ana', 'contact_last_name' => 'Pérez',
-            'contact_rut' => '123456789', 'contact_email' => 'ana@example.com', 'contact_phone' => '+56 9 1234 5678',
+            'contact_rut' => $rut, 'contact_email' => 'ana@example.com', 'contact_phone' => '+56 9 1234 5678',
             'start_date' => $start, 'end_date' => $end, 'start_time' => '13:00', 'end_time' => Carbon::parse($end)->isSaturday() ? '14:00' : '18:00', 'status' => 'pending']);
     }
 
@@ -1758,7 +1768,7 @@ class VehicleCatalogTest extends TestCase
 
     private function contact(): array
     {
-        return ['nombre' => 'Ana', 'apellido' => 'Pérez', 'rut' => '12.345.678-9', 'correo' => 'ana@example.com', 'telefono' => '+56 9 1234 5678', 'direccion' => 'Av. República 123, Limache'];
+        return ['nombre' => 'Ana', 'apellido' => 'Pérez', 'rut' => '12.345.678-5', 'correo' => 'ana@example.com', 'telefono' => '+56 9 1234 5678', 'direccion' => 'Av. República 123, Limache'];
     }
 
     private function vehicle(string $category = 'SUV', string $transmission = 'Automática', bool $active = true): Vehicle
