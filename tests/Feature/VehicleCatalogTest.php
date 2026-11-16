@@ -511,6 +511,23 @@ class VehicleCatalogTest extends TestCase
         $this->assertDatabaseCount('reservation_requests', 0);
     }
 
+    public function test_invalid_utf8_returns_field_errors_without_losing_the_session(): void
+    {
+        $vehicle = $this->vehicle();
+        $message = 'Este campo contiene caracteres no válidos.';
+        $this->withSession(['private_data' => 'kept']);
+
+        $this->get('/?transmission=%FF')->assertSessionHasErrors(['transmission' => $message]);
+        $this->assertPersistedSessionHasErrors(['transmission']);
+        $this->get('/?category=%FF')->assertSessionHasErrors(['category' => $message]);
+        $this->assertPersistedSessionHasErrors(['category']);
+
+        $this->post($this->requestUrl($vehicle->id), array_replace($this->contact(), ['nombre' => "\xFF", 'apellido' => "\xFF", 'telefono' => "\xFF\xFF\xFF\xFF\xFF\xFF\xFF", 'direccion' => "\xFF"]))
+            ->assertSessionHasErrors(['nombre', 'apellido', 'telefono' => $message, 'direccion' => $message]);
+        $this->assertPersistedSessionHasErrors(['nombre', 'apellido', 'telefono', 'direccion']);
+        $this->assertDatabaseCount('reservation_requests', 0);
+    }
+
     public function test_unavailable_vehicle_and_invalid_contact_cannot_create_requests(): void
     {
         $vehicle = $this->vehicle();
@@ -1834,6 +1851,20 @@ class VehicleCatalogTest extends TestCase
     private function requestUrl(int $vehicleId): string
     {
         return URL::temporarySignedRoute('rental.request', now()->addHours(2), ['vehicle' => $vehicleId, 'start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00']);
+    }
+
+    /**
+     * Reads the payload the session handler stored, which the in-memory assertions don't exercise.
+     *
+     * @param  list<string>  $fields
+     */
+    private function assertPersistedSessionHasErrors(array $fields): void
+    {
+        $session = app('session.store');
+        $payload = json_decode((string) $session->getHandler()->read($session->getId()), true);
+
+        $this->assertSame('kept', $payload['private_data'] ?? null);
+        $this->assertSame($fields, array_keys($payload['errors']['default']['messages'] ?? []));
     }
 
     private function contact(): array
