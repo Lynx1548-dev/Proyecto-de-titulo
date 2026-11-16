@@ -100,7 +100,10 @@ class EmployeesTest extends TestCase
         Livewire::test(CreateEmployee::class)->fillForm([
             'name' => 'Ana', 'last_name' => 'Pérez', 'email' => strtoupper($employee->email),
             'password' => 'empleado123', 'password_confirmation' => 'diferente123',
-        ])->call('create')->assertHasFormErrors(['email', 'password']);
+        ])->call('create')->assertHasFormErrors([
+            'email' => 'El valor de correo electrónico ya está en uso.',
+            'password' => 'La confirmación del campo contraseña no coincide.',
+        ]);
         $this->assertDatabaseCount('users', 2);
     }
 
