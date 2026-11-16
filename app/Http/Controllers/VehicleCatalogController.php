@@ -18,6 +18,7 @@ class VehicleCatalogController extends Controller
 {
     public function index(Request $request): Response
     {
+        ReservationRequestController::abortIfPeriodExpired($request);
         $today = now(config('app.business_timezone'))->toDateString();
         $startDateInput = $request->input('start_date');
         $endDateMinimum = validator(['start_date' => $startDateInput], ['start_date' => 'date_format:Y-m-d'])->passes() ? $startDateInput : $today;
@@ -26,7 +27,7 @@ class VehicleCatalogController extends Controller
             'transmission' => '', 'category' => '', 'min_price' => '', 'max_price' => '',
         ], $request->validate([
             'pickup_location' => ['nullable', Rule::in(['Limache'])],
-            'start_date' => ['bail', 'nullable', 'date_format:Y-m-d', 'after_or_equal:'.$today],
+            'start_date' => ['nullable', 'date_format:Y-m-d'],
             'end_date' => ['bail', 'nullable', 'date_format:Y-m-d', 'after_or_equal:'.$endDateMinimum],
             'start_time' => ['nullable', 'date_format:H:i'],
             'end_time' => ['nullable', 'date_format:H:i'],
@@ -35,7 +36,6 @@ class VehicleCatalogController extends Controller
             'min_price' => ['nullable', 'numeric', 'min:0'],
             'max_price' => ['nullable', 'numeric', 'min:0', ...($request->filled('min_price') ? ['gte:min_price'] : [])],
         ], [
-            'start_date.after_or_equal' => 'La fecha de retiro no puede ser anterior a hoy.',
             'end_date.after_or_equal' => 'La devolución no puede ser anterior al retiro.',
             '*.date_format' => 'Selecciona una fecha válida.',
             'pickup_location.in' => 'El lugar de retiro disponible es Limache.',

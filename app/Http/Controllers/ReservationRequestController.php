@@ -12,15 +12,19 @@ use App\Services\RentalPeriod;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Validator;
 
 class ReservationRequestController extends Controller
 {
     public static function selectedPeriod(Request $request): array
     {
+        self::abortIfPeriodExpired($request);
+
         return RentalPeriod::validate($request->query());
     }
 
@@ -118,5 +122,23 @@ class ReservationRequestController extends Controller
     public static function backToCatalog(array $period): RedirectResponse
     {
         return redirect()->route('home', $period)->with('notice', 'Este vehículo ya no está disponible en las fechas seleccionadas. Elige otro vehículo del catálogo.');
+    }
+
+    /** An expired period would fail again on the previous page, so the client restarts from a clean catalog. */
+    public static function abortIfPeriodExpired(Request $request): void
+    {
+        $input = $request->query();
+        if (Validator::make($input, ['start_date' => ['required', 'date_format:Y-m-d'], 'start_time' => ['nullable', 'date_format:H:i']])->fails()) {
+            return;
+        }
+
+        $now = now(config('app.business_timezone'));
+        $hasExpired = filled($input['start_time'] ?? null)
+            ? $now->format('Y-m-d H:i') >= $input['start_date'].' '.$input['start_time']
+            : $input['start_date'] < $now->toDateString();
+
+        if ($hasExpired) {
+            throw new HttpResponseException(redirect()->route('home')->with('notice', 'La hora de retiro seleccionada ya pasó. Elige nuevas fechas y horas.'));
+        }
     }
 }

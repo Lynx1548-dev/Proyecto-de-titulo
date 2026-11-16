@@ -30,7 +30,7 @@ function FilterCard({ filters, options, today }) {
   };
   const search = (event) => {
     event.preventDefault();
-    get('/', { preserveState: true, preserveScroll: true, replace: true });
+    get('/', { preserveState: 'errors', preserveScroll: true, replace: true });
   };
   const fieldClass = 'w-full border rounded-lg p-3';
   const pickupTimes = timeOptionsFor(data.start_date, true);
