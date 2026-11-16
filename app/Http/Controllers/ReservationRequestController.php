@@ -17,6 +17,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification as NotificationFacade;
 use Illuminate\Support\Facades\Validator;
 
 class ReservationRequestController extends Controller
@@ -89,7 +90,7 @@ class ReservationRequestController extends Controller
             Mail::to($reservationRequest->contact_email)->queue(new ReservationRequestStatusMail($reservationRequest, ReservationRequestStatusMail::RECEIVED));
             $staff = User::query()->where('is_active', true)->whereIn('role', ['admin', 'employee'])->get();
 
-            Notification::make()
+            $notification = Notification::make()
                 ->title('Nueva solicitud de arriendo')
                 ->body(sprintf(
                     'Patente %s · retiro %s · devolución %s',
@@ -102,8 +103,9 @@ class ReservationRequestController extends Controller
                         ->label('Ver solicitud')
                         ->url(ReservationRequestResource::getUrl('view', ['record' => $reservationRequest]))
                         ->markAsRead(),
-                ])
-                ->sendToDatabase($staff);
+                ]);
+
+            NotificationFacade::sendNow($staff, $notification->toDatabase());
 
             return true;
         });
