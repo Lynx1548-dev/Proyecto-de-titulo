@@ -6,8 +6,10 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -35,5 +37,14 @@ return Application::configure(basePath: dirname(__DIR__))
                 $request->query->replace();
                 $request->request->replace();
             }
+        });
+
+        // The session idles out before the 2-hour request link, so a stale submission reloads its form, whose link checks decide where the client lands.
+        $exceptions->render(function (HttpException $exception, Request $request): ?RedirectResponse {
+            if ($exception->getStatusCode() !== 419 || ! $request->isMethod('post') || ! $request->is('solicitud/*')) {
+                return null;
+            }
+
+            return redirect()->to($request->fullUrl())->with('notice', 'Tu sesión expiró. Revisa tus datos y vuelve a enviar la solicitud.');
         });
     })->create();

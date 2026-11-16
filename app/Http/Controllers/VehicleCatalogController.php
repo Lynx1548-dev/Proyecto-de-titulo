@@ -101,7 +101,6 @@ class VehicleCatalogController extends Controller
             ]));
         }
 
-        abort_unless($request->hasValidSignature(), 403);
         $period = ReservationRequestController::selectedPeriod($request);
 
         if (! ReservationRequestController::isAvailable($vehicle, $period)) {
