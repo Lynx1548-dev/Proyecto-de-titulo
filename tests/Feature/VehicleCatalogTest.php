@@ -249,23 +249,27 @@ class VehicleCatalogTest extends TestCase
     public function test_catalog_uses_chilean_date_around_midnight_and_daylight_saving_changes(): void
     {
         foreach ([
-            ['2026-04-05 02:59:00 UTC', '2026-04-04'],
-            ['2026-04-05 04:00:00 UTC', '2026-04-05'],
-            ['2026-09-06 03:59:00 UTC', '2026-09-05'],
-            ['2026-09-06 04:00:00 UTC', '2026-09-06'],
-        ] as [$instant, $today]) {
+            ['2026-04-05 02:59:00 UTC', '2026-04-04', true],
+            ['2026-04-05 04:00:00 UTC', '2026-04-05', false],
+            ['2026-09-06 03:59:00 UTC', '2026-09-05', true],
+            ['2026-09-06 04:00:00 UTC', '2026-09-06', false],
+        ] as [$instant, $today, $pickupHasPassed]) {
             $this->travelTo(Carbon::parse($instant));
             $this->get('/')->assertInertia(fn (Assert $page) => $page->where('today', $today)->where('filters.start_date', $today));
             $period = '/?start_date='.$today.'&end_date='.$today.'&start_time=09:00&end_time=14:00';
-            $this->get($period)->assertSessionHasErrors();
+            if ($pickupHasPassed) {
+                $this->get($period)->assertRedirect(route('home'))->assertSessionHas('notice')->assertSessionHasNoErrors();
+            } else {
+                $this->get($period)->assertSessionHasErrors(['start_time' => 'No se permiten retiros los domingos.']);
+            }
             $yesterday = Carbon::parse($today)->subDay()->toDateString();
-            $this->get('/?start_date='.$yesterday.'&end_date='.$yesterday)->assertSessionHasErrors('start_date');
+            $this->get('/?start_date='.$yesterday.'&end_date='.$yesterday)->assertRedirect(route('home'))->assertSessionHas('notice')->assertSessionHasNoErrors();
         }
     }
 
     public function test_invalid_dates_are_rejected(): void
     {
-        $this->get('/?start_date=2026-09-30&end_date=2026-10-01')->assertSessionHasErrors('start_date');
+        $this->get('/?start_date=2026-09-30&end_date=2026-10-01')->assertRedirect(route('home'))->assertSessionHas('notice')->assertSessionHasNoErrors();
         $this->get('/?start_date=2026-10-05&end_date=2026-10-04')->assertSessionHasErrors('end_date');
         $this->get('/?end_date=not-a-date')->assertSessionHasErrors('end_date');
         $this->get('/?start_date=2026-10-05&end_date=2026-10-05')->assertSessionDoesntHaveErrors(['start_date', 'end_date']);
@@ -438,6 +442,25 @@ class VehicleCatalogTest extends TestCase
         $this->post(str_replace('2026-10-06', '2026-10-09', $url), $this->contact())->assertForbidden();
         $this->travel(3)->hours();
         $this->post($url, $this->contact())->assertForbidden();
+        $this->assertDatabaseCount('reservation_requests', 0);
+    }
+
+    public function test_expired_pickup_returns_to_a_clean_catalog_without_looping(): void
+    {
+        $this->travelTo(Carbon::parse('2026-10-02 12:00', config('app.business_timezone')));
+        $vehicle = $this->vehicle();
+        $catalog = '/?start_date=2026-10-02&end_date=2026-10-06&start_time=13:00&end_time=18:00';
+        $this->get($catalog)->assertOk()->assertSessionHas('catalog.period');
+        $url = $this->requestUrl($vehicle->id);
+        $this->travelTo(Carbon::parse('2026-10-02 13:00', config('app.business_timezone')));
+        $notice = 'El retiro seleccionado ya pasó. Elige nuevas fechas y horas.';
+
+        $this->from($catalog)->get($catalog)->assertRedirect(route('home'))->assertSessionHas('notice', $notice);
+        $this->from($catalog)->get($url)->assertRedirect(route('home'))->assertSessionHas('notice', $notice);
+        $this->from($url)->post($url, $this->contact())->assertRedirect(route('home'))->assertSessionHas('notice', $notice);
+
+        $this->get(route('home'))->assertOk()->assertSessionMissing('catalog.period')
+            ->assertInertia(fn (Assert $page) => $page->where('flash.notice', $notice)->where('hasSearched', false));
         $this->assertDatabaseCount('reservation_requests', 0);
     }
 

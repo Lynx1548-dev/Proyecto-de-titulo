@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
+import { router } from '@inertiajs/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FilterCard from '../../resources/js/Components/FilterCard.jsx';
 
@@ -115,6 +116,25 @@ describe('FilterCard', () => {
 
     expect(container.querySelector('#pickup-time').value).toBe('14:00');
     expect(container.querySelector('#return-time').value).toBe('');
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test('search keeps form and scroll except on the clean catalog after an expired pickup', () => {
+    const visit = vi.spyOn(router, 'get').mockImplementation(() => {});
+    const { container, root } = renderCard({});
+
+    act(() => container.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const { preserveState, preserveScroll } = visit.mock.calls[0][2];
+    const keeps = (props) => {
+      const page = { props: { hasSearched: false, errors: {}, ...props } };
+      return [preserveState(page), preserveScroll(page)];
+    };
+
+    expect(keeps({ hasSearched: true })).toEqual([true, true]);
+    expect(keeps({ errors: { max_price: 'Error' } })).toEqual([true, true]);
+    expect(keeps({})).toEqual([false, false]);
+    visit.mockRestore();
     act(() => root.unmount());
     container.remove();
   });

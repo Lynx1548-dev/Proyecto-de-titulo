@@ -30,7 +30,9 @@ function FilterCard({ filters, options, today }) {
   };
   const search = (event) => {
     event.preventDefault();
-    get('/', { preserveState: true, preserveScroll: true, replace: true });
+    // Only the clean catalog after an expired pickup resets the form and scroll, so edits made while loading survive.
+    const keepsSearch = (page) => page.props.hasSearched || Object.keys(page.props.errors ?? {}).length > 0;
+    get('/', { preserveState: keepsSearch, preserveScroll: keepsSearch, replace: true });
   };
   const fieldClass = 'w-full border rounded-lg p-3';
   const pickupTimes = timeOptionsFor(data.start_date, true);
