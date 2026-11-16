@@ -348,6 +348,47 @@ class VehicleCatalogTest extends TestCase
         });
     }
 
+    #[TestWith(['[pago](https://evil.example/pago)'])]
+    #[TestWith(['<https://evil.example/pago>'])]
+    #[TestWith(['Ana https://evil.example'])]
+    public function test_names_with_link_syntax_are_rejected_before_storing_or_mailing(string $name): void
+    {
+        $vehicle = $this->vehicle();
+        Mail::fake();
+
+        $this->post($this->requestUrl($vehicle->id), array_replace($this->contact(), ['nombre' => $name, 'apellido' => $name]))->assertSessionHasErrors([
+            'nombre' => 'El nombre solo puede contener letras, espacios, puntos, apóstrofos y guiones.',
+            'apellido' => 'El apellido solo puede contener letras, espacios, puntos, apóstrofos y guiones.',
+        ]);
+
+        $this->assertDatabaseCount('reservation_requests', 0);
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_names_with_accents_spaces_periods_apostrophes_and_hyphens_are_accepted(): void
+    {
+        $vehicle = $this->vehicle();
+
+        $this->post($this->requestUrl($vehicle->id), array_replace($this->contact(), ['nombre' => "María Jose\u{301}", 'apellido' => "Pérez-López O’Higgins D'Arcy Jr."]))
+            ->assertSessionHasNoErrors()->assertRedirect();
+
+        $this->assertDatabaseHas('reservation_requests', ['contact_first_name' => "María Jose\u{301}", 'contact_last_name' => "Pérez-López O’Higgins D'Arcy Jr."]);
+    }
+
+    #[TestWith([ReservationRequestStatusMail::RECEIVED])]
+    #[TestWith([ReservationRequestStatusMail::APPROVED])]
+    #[TestWith([ReservationRequestStatusMail::REJECTED])]
+    public function test_stored_names_with_link_syntax_render_as_literal_text_in_status_emails(string $event): void
+    {
+        $request = $this->pendingRequest();
+        $request->update(['contact_first_name' => '[pago](https://evil.example/pago) <b>x</b> *y* &copy; 🇨🇱']);
+        $mail = new ReservationRequestStatusMail($request, $event);
+
+        $mail->assertSeeInHtml('Hola [pago](https://evil.example/pago) &lt;b&gt;x&lt;/b&gt; *y* &amp;copy; 🇨🇱', false);
+        $mail->assertDontSeeInHtml('href="https://evil.example', false);
+        $mail->assertSeeInText('Hola [pago](https://evil.example/pago) <b>x</b> *y* &copy; 🇨🇱');
+    }
+
     public function test_new_request_email_is_discarded_when_its_transaction_rolls_back(): void
     {
         $vehicle = $this->vehicle();

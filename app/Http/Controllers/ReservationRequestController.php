@@ -37,9 +37,10 @@ class ReservationRequestController extends Controller
             return self::backToCatalog($period);
         }
 
+        $nameRules = ['required', 'string', 'max:150', "regex:/^[\\pL\\pM .'’-]+$/u"];
         $contact = $request->validate([
-            'nombre' => ['required', 'string', 'max:150'],
-            'apellido' => ['required', 'string', 'max:150'],
+            'nombre' => $nameRules,
+            'apellido' => $nameRules,
             'rut' => ['bail', 'required', 'string', 'max:20', 'regex:/^(?:\d{1,2}(?:\.\d{3}){2}|\d{7,8})-?[\dkK]$/',
                 function (string $attribute, string $value, Closure $fail): void {
                     if (! Customer::hasValidRutCheckDigit($value)) {
@@ -52,6 +53,8 @@ class ReservationRequestController extends Controller
         ], [
             '*.required' => 'Este campo es obligatorio.',
             '*.max' => 'Este campo no puede superar :max caracteres.',
+            'nombre.regex' => 'El nombre solo puede contener letras, espacios, puntos, apóstrofos y guiones.',
+            'apellido.regex' => 'El apellido solo puede contener letras, espacios, puntos, apóstrofos y guiones.',
             'correo.email' => 'Ingresa un correo electrónico válido.',
             'rut.regex' => 'Ingresa un RUT válido, por ejemplo 12.345.678-5.',
             'telefono.min' => 'Ingresa un teléfono válido.',

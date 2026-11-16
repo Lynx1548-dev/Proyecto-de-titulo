@@ -55,6 +55,8 @@ class ReservationRequestStatusMail extends Mailable implements ShouldQueue
                 'heading' => $heading,
                 'message' => $message,
                 'request' => $this->reservationRequest,
+                // Entities are never Markdown syntax, and the plain-text part decodes them back.
+                'greetingName' => preg_replace_callback('/[!-\/:-@\[-`{-~\t\r\n]/', fn (array $match): string => '&#'.ord($match[0]).';', $this->reservationRequest->contact_first_name),
                 'rejectionReason' => $this->event === self::REJECTED ? $this->reservationRequest->rejection_reason : null,
             ],
         );
