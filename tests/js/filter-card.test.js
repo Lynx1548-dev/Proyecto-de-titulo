@@ -124,7 +124,10 @@ describe('FilterCard', () => {
   test('shows errors from the redirect of a directly opened URL', () => {
     const { container, root } = renderCard({}, { initialErrors: { category: 'Este campo contiene caracteres no válidos.' } });
 
-    expect(container.textContent).toContain('Este campo contiene caracteres no válidos.');
+    const category = container.querySelector('#category');
+    expect(category.getAttribute('aria-invalid')).toBe('true');
+    expect(container.querySelector(`#${category.getAttribute('aria-describedby')}`).textContent).toBe('Este campo contiene caracteres no válidos.');
+    expect(container.querySelector('#transmission').hasAttribute('aria-describedby')).toBe(false);
     act(() => root.unmount());
     container.remove();
   });
