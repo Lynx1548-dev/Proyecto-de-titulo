@@ -81,7 +81,8 @@ class VehicleCatalogTest extends TestCase
     {
         $vehicle = $this->vehicle('SUV', 'Automática');
         $this->vehicle('Hatchback', 'Manual', false);
-        $this->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page->where('hasSearched', false)->has('vehicles.data', 0));
+        $this->get('/')->assertOk()->assertSee('<html lang="es">', false)->assertSee('<title inertia>Rentacar</title>', false)
+            ->assertInertia(fn (Assert $page) => $page->where('hasSearched', false)->has('vehicles.data', 0));
         $this->get('/?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00')->assertOk()->assertInertia(fn (Assert $page) => $page->component('Home')
             ->has('vehicles.data', 1)->where('vehicles.data.0.id', $vehicle->id)->where('vehicles.data.0.marca', 'Toyota')
             ->where('vehicles.data.0.tipo', 'SUV')->where('vehicles.data.0.precio', 45000)->where('vehicles.data.0.imagen', null)
@@ -347,6 +348,7 @@ class VehicleCatalogTest extends TestCase
             $mail->assertSeeInText('Solicitud recibida');
             $mail->assertSeeInText($vehicle->license_plate);
             $mail->assertSeeInText('02/10/2026');
+            $mail->assertSeeInText("Saludos,\nRentacar");
 
             return $mail->event === ReservationRequestStatusMail::RECEIVED;
         });
@@ -1522,7 +1524,7 @@ class VehicleCatalogTest extends TestCase
             ->assertHasActionErrors(['vehicle_id' => 'required', 'title' => 'required', 'description' => 'required', 'due_on' => 'required']);
 
         foreach (['vehículo', 'título', 'descripción', 'fecha programada'] as $attribute) {
-            $this->assertContains(__('validation.required', ['attribute' => $attribute]), $component->instance()->getErrorBag()->all());
+            $this->assertContains("El campo {$attribute} es obligatorio.", $component->instance()->getErrorBag()->all());
         }
 
         $this->assertDatabaseCount('maintenances', 0);

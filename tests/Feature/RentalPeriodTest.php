@@ -47,6 +47,14 @@ class RentalPeriodTest extends TestCase
             ->assertSessionHasErrors(['start_time' => 'Selecciona una hora en intervalos de 30 minutos.']);
     }
 
+    public function test_catalog_search_without_times_shows_spanish_messages(): void
+    {
+        $this->get('/?start_date=2026-10-02&end_date=2026-10-02')->assertSessionHasErrors([
+            'start_time' => 'El campo hora de retiro es obligatorio.',
+            'end_time' => 'El campo hora de devolución es obligatorio.',
+        ]);
+    }
+
     public static function invalidPeriods(): array
     {
         $period = ['start_date' => '2026-10-02', 'start_time' => '09:00', 'end_date' => '2026-10-02', 'end_time' => '18:00'];
