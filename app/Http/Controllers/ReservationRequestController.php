@@ -49,11 +49,12 @@ class ReservationRequestController extends Controller
                     }
                 }],
             'correo' => ['required', 'email', 'max:255'],
-            'telefono' => ['required', 'string', 'min:7', 'max:30'],
-            'direccion' => ['nullable', 'string', 'max:255'],
+            'telefono' => ['required', 'string', 'encoding:UTF-8', 'min:7', 'max:30'],
+            'direccion' => ['nullable', 'string', 'encoding:UTF-8', 'max:255'],
         ], [
             '*.required' => 'Este campo es obligatorio.',
             '*.max' => 'Este campo no puede superar :max caracteres.',
+            '*.encoding' => 'Este campo contiene caracteres no válidos.',
             'nombre.regex' => 'El nombre solo puede contener letras, espacios, puntos, apóstrofos y guiones.',
             'apellido.regex' => 'El apellido solo puede contener letras, espacios, puntos, apóstrofos y guiones.',
             'correo.email' => 'Ingresa un correo electrónico válido.',
