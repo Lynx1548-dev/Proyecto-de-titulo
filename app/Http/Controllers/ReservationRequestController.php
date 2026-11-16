@@ -138,7 +138,7 @@ class ReservationRequestController extends Controller
             : $input['start_date'] < $now->toDateString();
 
         if ($hasExpired) {
-            throw new HttpResponseException(redirect()->route('home')->with('notice', 'La hora de retiro seleccionada ya pasó. Elige nuevas fechas y horas.'));
+            throw new HttpResponseException(redirect()->route('home')->with('notice', 'El retiro seleccionado ya pasó. Elige nuevas fechas y horas.'));
         }
     }
 }
