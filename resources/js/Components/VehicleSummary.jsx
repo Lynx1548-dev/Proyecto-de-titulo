@@ -28,7 +28,7 @@ function VehicleSummary({
         src={imagen}
         alt={`${marca} ${modelo}`}
         className="w-full h-64 object-cover"
-      /> : <div className="w-full h-64 bg-gray-100 flex items-center justify-center text-gray-500">Sin fotografía</div>}
+      /> : <div className="w-full h-64 bg-gray-100 flex items-center justify-center text-gray-600">Sin fotografía</div>}
 
 
       <div className="p-6">

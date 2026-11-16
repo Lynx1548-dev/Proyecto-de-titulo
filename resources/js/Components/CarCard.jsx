@@ -6,7 +6,7 @@ import {
   Settings2,
   ArrowRight,
 } from "lucide-react";
-import { router } from "@inertiajs/react";
+import { Link } from "@inertiajs/react";
 
 function CarCard({
     id,
@@ -32,7 +32,7 @@ function CarCard({
         src= {imagen}
         alt={`${marca} ${modelo}`}
         className="w-full h-52 object-cover"
-      /> : <div className="w-full h-52 bg-gray-100 flex items-center justify-center text-gray-500">Sin fotografía</div>}
+      /> : <div className="w-full h-52 bg-gray-100 flex items-center justify-center text-gray-600">Sin fotografía</div>}
 
       {/* Contenido */}
       <div className="p-6">
@@ -82,9 +82,9 @@ function CarCard({
             Precio
           </p>
 
-          <h2 className="text-3xl font-bold text-blue-600">
+          <p className="text-3xl font-bold text-blue-600">
             ${Number(precio).toLocaleString('es-CL')}
-          </h2>
+          </p>
 
           <p className="text-gray-500">
             por día
@@ -93,15 +93,15 @@ function CarCard({
         </div>
 
         {/* Botón */}
-        <button 
-        onClick={() => router.visit(requestUrl)}
-        className="mt-6 w-full flex justify-center items-center gap-2 bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 transition-colors">
+        <Link
+        href={requestUrl}
+        className="mt-6 w-full flex justify-center items-center gap-2 bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
 
           Solicitar arriendo
 
-          <ArrowRight size={18} />
+          <ArrowRight size={18} aria-hidden="true" />
 
-        </button>
+        </Link>
 
       </div>
 

@@ -43,6 +43,7 @@ function FilterCard({ filters, options, today, initialErrors = {} }) {
   const errorAttributes = (field) => ({ 'aria-invalid': Boolean(errors[field]), 'aria-describedby': errors[field] ? `error-${field}` : undefined });
   const pickupTimes = timeOptionsFor(data.start_date, true);
   const returnTimes = timeOptionsFor(data.end_date, false);
+  const isSundayPickup = Boolean(data.start_date) && pickupTimes.length === 0;
   return (
     <section className="max-w-6xl mx-auto">
       <form onSubmit={search} className="bg-white rounded-2xl shadow-xl p-8">
@@ -53,26 +54,26 @@ function FilterCard({ filters, options, today, initialErrors = {} }) {
             <select id="pickup-location" {...errorAttributes('pickup_location')} className={fieldClass} value={data.pickup_location} onChange={(event) => setData('pickup_location', event.target.value)}>
               <option value="Limache">Limache</option>
             </select>
-            {errors.pickup_location && <p id="error-pickup_location" className="mt-2 text-sm text-red-600">{errors.pickup_location}</p>}
+            {errors.pickup_location && <p id="error-pickup_location" role="alert" className="mt-2 text-sm text-red-600">{errors.pickup_location}</p>}
           </div>
           <div>
             <label htmlFor="pickup-date" className="block mb-2 font-medium">Fecha de retiro</label>
             <input id="pickup-date" {...errorAttributes('start_date')} type="date" required value={data.start_date} min={today} onChange={changeStartDate} className={fieldClass} />
-            {errors.start_date && <p id="error-start_date" className="mt-2 text-sm text-red-600">{errors.start_date}</p>}
+            {errors.start_date && <p id="error-start_date" role="alert" className="mt-2 text-sm text-red-600">{errors.start_date}</p>}
           </div>
           <div>
             <label htmlFor="return-date" className="block mb-2 font-medium">Fecha de devolución</label>
             <input id="return-date" {...errorAttributes('end_date')} type="date" required value={data.end_date} min={data.start_date || today} onChange={(event) => updatePeriod({ end_date: event.target.value })} className={fieldClass} />
-            {errors.end_date && <p id="error-end_date" className="mt-2 text-sm text-red-600">{errors.end_date}</p>}
+            {errors.end_date && <p id="error-end_date" role="alert" className="mt-2 text-sm text-red-600">{errors.end_date}</p>}
           </div>
           <div>
             <label htmlFor="pickup-time" className="block mb-2 font-medium">Hora de retiro</label>
-            <select id="pickup-time" {...errorAttributes('start_time')} required value={data.start_time || ''} onChange={(event) => updatePeriod({ start_time: event.target.value })} className={fieldClass}>
+            <select id="pickup-time" {...errorAttributes('start_time')} aria-describedby={[isSundayPickup && 'pickup-time-notice', errors.start_time && 'error-start_time'].filter(Boolean).join(' ') || undefined} required value={data.start_time || ''} onChange={(event) => updatePeriod({ start_time: event.target.value })} className={fieldClass}>
               <option value="">Selecciona una hora</option>
               {pickupTimes.map((time) => <option key={time} value={time}>{time}</option>)}
             </select>
-            {data.start_date && pickupTimes.length === 0 && <p className="mt-2 text-sm text-red-600">No se permiten retiros los domingos.</p>}
-            {errors.start_time && <p id="error-start_time" className="mt-2 text-sm text-red-600">{errors.start_time}</p>}
+            {isSundayPickup && <p id="pickup-time-notice" role="alert" className="mt-2 text-sm text-red-600">No se permiten retiros los domingos.</p>}
+            {errors.start_time && <p id="error-start_time" role="alert" className="mt-2 text-sm text-red-600">{errors.start_time}</p>}
           </div>
           <div>
             <label htmlFor="return-time" className="block mb-2 font-medium">Hora de devolución</label>
@@ -80,7 +81,7 @@ function FilterCard({ filters, options, today, initialErrors = {} }) {
               <option value="">Selecciona una hora</option>
               {returnTimes.map((time) => <option key={time} value={time} disabled={Boolean(data.start_date && data.start_date === data.end_date && data.start_time && time <= data.start_time)}>{time}</option>)}
             </select>
-            {errors.end_time && <p id="error-end_time" className="mt-2 text-sm text-red-600">{errors.end_time}</p>}
+            {errors.end_time && <p id="error-end_time" role="alert" className="mt-2 text-sm text-red-600">{errors.end_time}</p>}
           </div>
         </div>
         <div className="mt-6 border-t pt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -90,7 +91,7 @@ function FilterCard({ filters, options, today, initialErrors = {} }) {
               <option value="">Cualquiera</option>
               {options.transmissions.map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
-            {errors.transmission && <p id="error-transmission" className="mt-2 text-sm text-red-600">{errors.transmission}</p>}
+            {errors.transmission && <p id="error-transmission" role="alert" className="mt-2 text-sm text-red-600">{errors.transmission}</p>}
           </div>
           <div>
             <label htmlFor="category" className="block mb-2 font-medium">Tipo</label>
@@ -98,17 +99,17 @@ function FilterCard({ filters, options, today, initialErrors = {} }) {
               <option value="">Cualquiera</option>
               {options.categories.map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
-            {errors.category && <p id="error-category" className="mt-2 text-sm text-red-600">{errors.category}</p>}
+            {errors.category && <p id="error-category" role="alert" className="mt-2 text-sm text-red-600">{errors.category}</p>}
           </div>
           <div>
             <label htmlFor="min-price" className="block mb-2 font-medium">Precio mínimo diario (CLP)</label>
             <input id="min-price" {...errorAttributes('min_price')} type="number" min="0" step="0.01" value={data.min_price ?? ''} onChange={(event) => { setData('min_price', event.target.value); clearErrors('min_price', 'max_price'); }} className={fieldClass} />
-            {errors.min_price && <p id="error-min_price" className="mt-2 text-sm text-red-600">{errors.min_price}</p>}
+            {errors.min_price && <p id="error-min_price" role="alert" className="mt-2 text-sm text-red-600">{errors.min_price}</p>}
           </div>
           <div>
             <label htmlFor="max-price" className="block mb-2 font-medium">Precio máximo diario (CLP)</label>
             <input id="max-price" {...errorAttributes('max_price')} type="number" min="0" step="0.01" value={data.max_price ?? ''} onChange={(event) => { setData('max_price', event.target.value); clearErrors('max_price'); }} className={fieldClass} />
-            {errors.max_price && <p id="error-max_price" className="mt-2 text-sm text-red-600">{errors.max_price}</p>}
+            {errors.max_price && <p id="error-max_price" role="alert" className="mt-2 text-sm text-red-600">{errors.max_price}</p>}
           </div>
         </div>
         <div className="mt-6 flex justify-end">
