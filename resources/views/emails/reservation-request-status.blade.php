@@ -1,7 +1,7 @@
 <x-mail::message>
 # {{ $heading }}
 
-Hola {{ $request->contact_first_name }},
+Hola {!! $greetingName !!},
 
 {{ $message }}
 
