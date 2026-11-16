@@ -389,16 +389,19 @@ class VehicleCatalogTest extends TestCase
         $mail->assertSeeInText('Hola [pago](https://evil.example/pago) <b>x</b> *y* &copy;');
     }
 
-    public function test_new_request_email_is_discarded_when_its_transaction_rolls_back(): void
+    public function test_new_request_email_and_staff_alert_are_discarded_when_its_transaction_rolls_back(): void
     {
         $vehicle = $this->vehicle();
+        $administrator = User::factory()->create(['role' => 'admin', 'is_active' => true]);
         config(['queue.default' => 'database', 'queue.connections.database.after_commit' => false, 'mail.default' => 'array']);
         DB::beginTransaction();
 
         $this->post($this->requestUrl($vehicle->id), $this->contact())->assertRedirect();
+        $this->assertSame(1, $administrator->notifications()->count());
         DB::rollBack();
 
         $this->assertDatabaseCount('reservation_requests', 0);
+        $this->assertDatabaseCount('notifications', 0);
         $this->assertDatabaseCount('jobs', 0);
     }
 
@@ -434,8 +437,9 @@ class VehicleCatalogTest extends TestCase
         $this->assertDatabaseCount('failed_jobs', 0);
     }
 
-    public function test_new_requests_notify_active_staff_once_without_exposing_contact_data(): void
+    public function test_new_requests_notify_active_staff_once_without_a_queue_worker_or_exposing_contact_data(): void
     {
+        config(['queue.default' => 'database', 'queue.connections.database.after_commit' => false, 'mail.default' => 'array']);
         $vehicle = $this->vehicle();
         $administrator = User::factory()->create(['role' => 'admin', 'is_active' => true]);
         $employee = User::factory()->create(['role' => 'employee', 'is_active' => true]);
@@ -449,6 +453,8 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame(1, $employee->notifications()->count());
         $this->assertSame(0, $inactiveEmployee->notifications()->count());
         $this->assertDatabaseCount('notifications', 2);
+        $this->assertDatabaseCount('jobs', 1);
+        $this->assertSame(ReservationRequestStatusMail::class, json_decode(DB::table('jobs')->value('payload'), true)['displayName']);
 
         foreach ([$administrator, $employee] as $recipient) {
             $notification = $recipient->notifications()->firstOrFail();
