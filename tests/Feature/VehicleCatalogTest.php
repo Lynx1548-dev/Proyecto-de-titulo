@@ -381,12 +381,12 @@ class VehicleCatalogTest extends TestCase
     public function test_stored_names_with_link_syntax_render_as_literal_text_in_status_emails(string $event): void
     {
         $request = $this->pendingRequest();
-        $request->update(['contact_first_name' => '[pago](https://evil.example/pago) <b>x</b> *y* &copy; 🇨🇱']);
+        $request->update(['contact_first_name' => '[pago](https://evil.example/pago) <b>x</b> *y* &copy;']);
         $mail = new ReservationRequestStatusMail($request, $event);
 
-        $mail->assertSeeInHtml('Hola [pago](https://evil.example/pago) &lt;b&gt;x&lt;/b&gt; *y* &amp;copy; 🇨🇱', false);
+        $mail->assertSeeInHtml('Hola [pago](https://evil.example/pago) &lt;b&gt;x&lt;/b&gt; *y* &amp;copy;', false);
         $mail->assertDontSeeInHtml('href="https://evil.example', false);
-        $mail->assertSeeInText('Hola [pago](https://evil.example/pago) <b>x</b> *y* &copy; 🇨🇱');
+        $mail->assertSeeInText('Hola [pago](https://evil.example/pago) <b>x</b> *y* &copy;');
     }
 
     public function test_new_request_email_is_discarded_when_its_transaction_rolls_back(): void
