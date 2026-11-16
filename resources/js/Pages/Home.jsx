@@ -1,11 +1,12 @@
 import FilterCard from "../Components/FilterCard";
 import Navbar from "../Components/Navbar";
 import FleetCatalog from "../Components/FleetCatalog";
-import { usePage } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 function Home({ vehicles = [], filters, filterOptions, today, hasSearched }) {
   const { flash, errors } = usePage().props;
   return (
     <>
+      <Head title="Catálogo de vehículos" />
       <Navbar />
       <main className="p-10">
         <h1 className="text-4xl font-bold mb-8">

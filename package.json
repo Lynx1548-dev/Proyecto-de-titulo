@@ -5,7 +5,7 @@
     "scripts": {
         "build": "vite build",
         "dev": "vite",
-        "test": "node --test tests/js/formatRut.test.js tests/js/session-idle.test.cjs && vitest run tests/js/filter-card.test.js --coverage"
+        "test": "node --test tests/js/formatRut.test.js tests/js/session-idle.test.cjs && vitest run tests/js/filter-card.test.js tests/js/car-card.test.js --coverage"
     },
     "devDependencies": {
         "@headlessui/react": "^2.0.0",

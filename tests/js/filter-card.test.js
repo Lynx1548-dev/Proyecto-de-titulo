@@ -126,8 +126,28 @@ describe('FilterCard', () => {
 
     const category = container.querySelector('#category');
     expect(category.getAttribute('aria-invalid')).toBe('true');
-    expect(container.querySelector(`#${category.getAttribute('aria-describedby')}`).textContent).toBe('Este campo contiene caracteres no válidos.');
+    const message = container.querySelector(`#${category.getAttribute('aria-describedby')}`);
+    expect(message.textContent).toBe('Este campo contiene caracteres no válidos.');
+    expect(message.getAttribute('role')).toBe('alert');
     expect(container.querySelector('#transmission').hasAttribute('aria-describedby')).toBe(false);
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test('a sunday pickup announces the notice, links it to the pickup time and drops the corrected error', () => {
+    const { container, root } = renderCard({}, { initialErrors: { start_time: 'La hora de retiro no es válida.' } });
+    const pickupDate = container.querySelector('#pickup-date');
+
+    act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(pickupDate, '2026-10-04');
+      pickupDate.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+
+    const pickupTime = container.querySelector('#pickup-time');
+    expect(pickupTime.getAttribute('aria-invalid')).toBe('false');
+    expect(pickupTime.getAttribute('aria-describedby')).toBe('pickup-time-notice');
+    expect(container.querySelector('#pickup-time-notice').getAttribute('role')).toBe('alert');
+    expect(container.querySelector('#error-start_time')).toBeNull();
     act(() => root.unmount());
     container.remove();
   });

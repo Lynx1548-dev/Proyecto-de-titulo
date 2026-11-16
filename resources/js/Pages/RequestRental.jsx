@@ -1,4 +1,4 @@
-import { Link, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import VehicleSummary from '../Components/VehicleSummary';
 import RentalForm from '../Components/RentalForm';
 import CustomerForm from '../Components/CustomerForm';
@@ -28,6 +28,7 @@ function RequestRental({ vehicle, period, submitUrl, days }) {
   };
   return (
     <>
+      <Head title={`Solicitar arriendo: ${vehicle.marca} ${vehicle.modelo}`} />
       <Navbar />
       <main className="min-h-screen bg-slate-100 p-6 md:p-10">
         <h1 className="text-4xl font-bold mb-8">Solicitar arriendo</h1>
