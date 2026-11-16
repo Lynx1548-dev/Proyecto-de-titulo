@@ -36,15 +36,19 @@ use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Notifications\Livewire\DatabaseNotifications;
 use Filament\Notifications\Notification;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Http\Request;
 use Illuminate\Mail\Transport\ArrayTransport;
+use Illuminate\Session\TokenMismatchException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
 use Livewire\Livewire;
@@ -482,13 +486,61 @@ class VehicleCatalogTest extends TestCase
         $this->assertDatabaseCount('reservation_requests', 1);
     }
 
-    public function test_altered_or_expired_period_links_are_rejected(): void
+    public function test_altered_request_links_are_rejected_even_after_expiring(): void
+    {
+        $vehicle = $this->vehicle();
+        $alteredUrl = str_replace('2026-10-06', '2026-10-09', $this->requestUrl($vehicle->id));
+
+        $this->get($alteredUrl)->assertForbidden();
+        $this->post($alteredUrl, $this->contact())->assertForbidden();
+        $this->travel(3)->hours();
+        $this->get($alteredUrl)->assertForbidden();
+        $this->post($alteredUrl, $this->contact())->assertForbidden();
+        $this->assertDatabaseCount('reservation_requests', 0);
+    }
+
+    public function test_expired_request_links_return_to_the_catalog_with_their_period(): void
     {
         $vehicle = $this->vehicle();
         $url = $this->requestUrl($vehicle->id);
-        $this->post(str_replace('2026-10-06', '2026-10-09', $url), $this->contact())->assertForbidden();
+        $period = ['start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00'];
+        $notice = 'El enlace para solicitar el vehículo venció. Elige nuevamente un vehículo del catálogo.';
         $this->travel(3)->hours();
-        $this->post($url, $this->contact())->assertForbidden();
+
+        $this->get($url)->assertRedirect(route('home', $period))->assertSessionHas('notice', $notice);
+        $this->post($url, $this->contact())->assertRedirect(route('home', $period))->assertSessionHas('notice', $notice);
+
+        $this->assertDatabaseCount('reservation_requests', 0);
+        $this->get(route('home', $period))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('flash.notice', $notice)->where('hasSearched', true)
+                ->where('filters.start_date', '2026-10-02')->where('filters.start_time', '13:00')->has('vehicles.data', 1));
+    }
+
+    public function test_expired_request_links_with_a_past_pickup_return_to_a_clean_catalog(): void
+    {
+        $vehicle = $this->vehicle();
+        $url = $this->requestUrl($vehicle->id);
+        $this->travelTo(Carbon::parse('2026-10-02 13:00', config('app.business_timezone')));
+        $notice = 'El retiro seleccionado ya pasó. Elige nuevas fechas y horas.';
+
+        $this->get($url)->assertRedirect(route('home'))->assertSessionHas('notice', $notice);
+        $this->post($url, $this->contact())->assertRedirect(route('home'))->assertSessionHas('notice', $notice);
+        $this->assertDatabaseCount('reservation_requests', 0);
+    }
+
+    public function test_request_submitted_after_the_session_expired_reloads_its_form(): void
+    {
+        $vehicle = $this->vehicle();
+        $url = $this->requestUrl($vehicle->id);
+
+        // Tests skip the CSRF middleware, so the 419 it raises goes straight to the handler.
+        $response = TestResponse::fromBaseResponse(app(ExceptionHandler::class)->render(Request::create($url, 'POST', $this->contact()), new TokenMismatchException));
+
+        $response->assertRedirect()->assertSessionHas('notice', 'Tu sesión expiró. Revisa tus datos y vuelve a enviar la solicitud.');
+        $formUrl = $response->headers->get('Location');
+        $this->get($formUrl)->assertOk()->assertInertia(fn (Assert $page) => $page->component('RequestRental'));
+        $this->travel(3)->hours();
+        $this->get($formUrl)->assertRedirect(route('home', ['start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00']));
         $this->assertDatabaseCount('reservation_requests', 0);
     }
 

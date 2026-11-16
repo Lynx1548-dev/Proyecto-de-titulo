@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [VehicleCatalogController::class, 'index'])->name('home');
 
 Route::get('/solicitud/{vehicle}', [VehicleCatalogController::class, 'requestRental'])->name('rental.request');
-Route::post('/solicitud/{vehicle}', [ReservationRequestController::class, 'store'])->middleware(['signed', 'throttle:10,1']);
+Route::post('/solicitud/{vehicle}', [ReservationRequestController::class, 'store'])->middleware('throttle:10,1');
 
 Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::post('/session/activity', fn () => response()->noContent())->name('session.activity');

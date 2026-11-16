@@ -18,15 +18,24 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Validator;
 
 class ReservationRequestController extends Controller
 {
+    /** Shared by the form and its submission: an altered link is rejected, while an authentic expired one returns to the catalog with its period. */
     public static function selectedPeriod(Request $request): array
     {
+        abort_unless(URL::hasCorrectSignature($request), 403);
         self::abortIfPeriodExpired($request);
+        $period = RentalPeriod::validate($request->query());
 
-        return RentalPeriod::validate($request->query());
+        if (! URL::signatureHasNotExpired($request)) {
+            throw new HttpResponseException(redirect()->route('home', $period)
+                ->with('notice', 'El enlace para solicitar el vehículo venció. Elige nuevamente un vehículo del catálogo.'));
+        }
+
+        return $period;
     }
 
     public function store(Request $request, Vehicle $vehicle): RedirectResponse

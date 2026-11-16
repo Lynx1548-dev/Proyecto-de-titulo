@@ -1,4 +1,4 @@
-import { Link, useForm } from '@inertiajs/react';
+import { Link, useForm, usePage } from '@inertiajs/react';
 import VehicleSummary from '../Components/VehicleSummary';
 import RentalForm from '../Components/RentalForm';
 import CustomerForm from '../Components/CustomerForm';
@@ -6,6 +6,7 @@ import { formatRutInput } from '../Components/formatRut';
 import Navbar from '../Components/Navbar';
 
 function RequestRental({ vehicle, period, submitUrl, days }) {
+  const { flash } = usePage().props;
   const { data, setData, post, processing, errors } = useForm({ nombre: '', apellido: '', rut: '', correo: '', telefono: '', direccion: '' });
   const homeUrl = `/?${new URLSearchParams(period).toString()}`;
   const handleCustomerChange = (event) => {
@@ -30,6 +31,7 @@ function RequestRental({ vehicle, period, submitUrl, days }) {
       <Navbar />
       <main className="min-h-screen bg-slate-100 p-6 md:p-10">
         <h1 className="text-4xl font-bold mb-8">Solicitar arriendo</h1>
+        {flash?.notice && <div role="status" className="mb-6 rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-800">{flash.notice}</div>}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <form onSubmit={handleSubmit} className="lg:col-span-2 space-y-8">
             <RentalForm fechaInicio={period.start_date} fechaFin={period.end_date} horaInicio={period.start_time} horaFin={period.end_time} />
