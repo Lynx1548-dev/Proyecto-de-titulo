@@ -21,7 +21,7 @@ function timeOptions(filters, field = 'return-time') {
   return html.match(new RegExp(`<select id="${field}".*?</select>`))[0];
 }
 
-function renderCard(filters) {
+function renderCard(filters, props = {}) {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -33,6 +33,7 @@ function renderCard(filters) {
     },
     options: { transmissions: [], categories: [] },
     today: '2026-10-01',
+    ...props,
   })));
 
   return { container, root };
@@ -116,6 +117,14 @@ describe('FilterCard', () => {
 
     expect(container.querySelector('#pickup-time').value).toBe('14:00');
     expect(container.querySelector('#return-time').value).toBe('');
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test('shows errors from the redirect of a directly opened URL', () => {
+    const { container, root } = renderCard({}, { initialErrors: { category: 'Este campo contiene caracteres no válidos.' } });
+
+    expect(container.textContent).toContain('Este campo contiene caracteres no válidos.');
     act(() => root.unmount());
     container.remove();
   });

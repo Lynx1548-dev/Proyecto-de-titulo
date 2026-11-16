@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useForm } from '@inertiajs/react';
 
 function timeOptionsFor(date, isPickup) {
@@ -12,8 +13,12 @@ function timeOptionsFor(date, isPickup) {
   });
 }
 
-function FilterCard({ filters, options, today }) {
-  const { data, setData, get, processing, errors, clearErrors } = useForm(filters);
+function FilterCard({ filters, options, today, initialErrors = {} }) {
+  const { data, setData, get, processing, errors, setError, clearErrors } = useForm(filters);
+  // A directly opened URL that fails validation redirects here with errors useForm never received; later searches set their own.
+  useEffect(() => {
+    setError(initialErrors);
+  }, []);
   const updatePeriod = (changes) => {
     const period = { ...data, ...changes };
     if (period.start_time && !timeOptionsFor(period.start_date, true).includes(period.start_time)) period.start_time = '';
