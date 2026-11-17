@@ -1,111 +1,54 @@
-import {
-  Fuel,
-  Users,
-  Luggage,
-  Calendar,
-  Settings2,
-  ArrowRight,
-} from "lucide-react";
+import { Fuel, Users, Luggage, Settings2 } from "lucide-react";
 import { Link } from "@inertiajs/react";
 
-function CarCard({
-    id,
-    requestUrl,
-    marca,
-    modelo,
-    tipo,
-    anio,
-    combustible,
-    transmision,
-    pasajeros,
-    maletas,
-    precio,
-    imagen}) {
-    
-    
+export function formatClp(value) {
+  return `$${Number(value).toLocaleString("es-CL")}`;
+}
+
+function CarCard({ requestUrl, marca, modelo, tipo, anio, combustible, transmision, pasajeros, maletas, precio, imagen }) {
+  const features = [
+    { icon: Settings2, label: transmision },
+    { icon: Fuel, label: combustible },
+    { icon: Users, label: `${pasajeros} pasajeros` },
+    { icon: Luggage, label: maletas == null ? "Maletas sin especificar" : `${maletas} ${Number(maletas) === 1 ? "maleta" : "maletas"}` },
+  ];
 
   return (
-    <div className="bg-white rounded-2xl shadow-lg overflow-hidden hover:shadow-xl transition-shadow duration-300">
+    <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      {imagen ? (
+        <img src={imagen} alt={`${marca} ${modelo}`} width="640" height="400" loading="lazy" className="aspect-[8/5] w-full object-cover" />
+      ) : (
+        <div className="flex aspect-[8/5] w-full items-center justify-center bg-slate-100 text-slate-700">Sin fotografía</div>
+      )}
 
-      {/* Imagen */}
-      {imagen ? <img
-        src= {imagen}
-        alt={`${marca} ${modelo}`}
-        className="w-full h-52 object-cover"
-      /> : <div className="w-full h-52 bg-gray-100 flex items-center justify-center text-gray-600">Sin fotografía</div>}
+      <div className="flex flex-1 flex-col p-5">
+        <p className="text-sm font-medium text-slate-700">{marca} · {tipo} · {anio}</p>
+        <h3 className="text-2xl font-bold tracking-tight text-slate-900">{modelo}</h3>
 
-      {/* Contenido */}
-      <div className="p-6">
+        <ul className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm text-slate-700">
+          {features.map(({ icon: Icon, label }) => (
+            <li key={label} className="flex items-center gap-2">
+              <Icon size={16} className="shrink-0 text-blue-700" aria-hidden="true" />
+              <span>{label}</span>
+            </li>
+          ))}
+        </ul>
 
-        <h3 className="text-xl font-bold">
-          {marca} {modelo}
-        </h3>
-
-        <p className="text-gray-500 mb-6">
-          {tipo}
-        </p>
-
-        {/* Características */}
-        <div className="space-y-3 text-gray-700">
-
-          <div className="flex items-center gap-3">
-            <Settings2 size={18} className="text-blue-600" />
-            <span>{transmision}</span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Fuel size={18} className="text-blue-600" />
-            <span>{combustible}</span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Users size={18} className="text-blue-600" />
-            <span>{pasajeros} pasajeros</span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Luggage size={18} className="text-blue-600" />
-            <span>{maletas == null ? 'Maletas: sin especificar' : `${maletas} ${Number(maletas) === 1 ? 'maleta' : 'maletas'}`}</span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Calendar size={18} className="text-blue-600" />
-            <span>{anio}</span>
-          </div>
-
+        <div className="mt-auto pt-5">
+          <p className="text-sm text-slate-700">Tarifa diaria</p>
+          <p className="text-3xl font-bold text-blue-800">
+            {formatClp(precio)} <span className="text-base font-medium text-slate-700">CLP por día</span>
+          </p>
+          <Link
+            href={requestUrl}
+            aria-label={`Solicitar arriendo: ${marca} ${modelo}`}
+            className="mt-4 flex min-h-12 w-full items-center justify-center rounded-lg bg-blue-700 font-semibold text-white transition-colors hover:bg-blue-800 active:bg-blue-900"
+          >
+            Solicitar arriendo
+          </Link>
         </div>
-
-        {/* Precio */}
-        <div className="mt-6">
-
-          <p className="text-sm text-gray-500">
-            Precio
-          </p>
-
-          <p className="text-3xl font-bold text-blue-600">
-            ${Number(precio).toLocaleString('es-CL')}
-          </p>
-
-          <p className="text-gray-500">
-            por día
-          </p>
-
-        </div>
-
-        {/* Botón */}
-        <Link
-        href={requestUrl}
-        className="mt-6 w-full flex justify-center items-center gap-2 bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
-
-          Solicitar arriendo
-
-          <ArrowRight size={18} aria-hidden="true" />
-
-        </Link>
-
       </div>
-
-    </div>
+    </article>
   );
 }
 

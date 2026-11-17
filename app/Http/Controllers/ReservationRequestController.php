@@ -31,7 +31,7 @@ class ReservationRequestController extends Controller
         $period = RentalPeriod::validate($request->query());
 
         if (! URL::signatureHasNotExpired($request)) {
-            throw new HttpResponseException(redirect()->route('home', $period)
+            throw new HttpResponseException(redirect()->route('vehicles', $period)
                 ->with('notice', 'El enlace para solicitar el vehículo venció. Elige nuevamente un vehículo del catálogo.'));
         }
 
@@ -124,7 +124,7 @@ class ReservationRequestController extends Controller
             return self::backToCatalog($period);
         }
 
-        return redirect()->route('home', $period)->with('success', 'Solicitud recibida. Nuestro equipo la revisará y se pondrá en contacto contigo.');
+        return redirect()->route('vehicles', $period)->with('success', 'Solicitud recibida. Nuestro equipo la revisará y se pondrá en contacto contigo.');
     }
 
     /** @param  array{start_date: string, end_date: string, start_time: string, end_time: string}  $period */
@@ -136,7 +136,7 @@ class ReservationRequestController extends Controller
     /** @param  array{start_date: string, end_date: string, start_time: string, end_time: string}  $period */
     public static function backToCatalog(array $period): RedirectResponse
     {
-        return redirect()->route('home', $period)->with('notice', 'Este vehículo ya no está disponible en las fechas seleccionadas. Elige otro vehículo del catálogo.');
+        return redirect()->route('vehicles', $period)->with('notice', 'Este vehículo ya no está disponible en las fechas seleccionadas. Elige otro vehículo del catálogo.');
     }
 
     /** An expired period would fail again on the previous page, so the client restarts from a clean catalog. */

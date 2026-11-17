@@ -1,1 +1,27 @@
 @import "tailwindcss";
+
+@theme {
+  /* Figtree is already loaded by app.blade.php; it was never applied. */
+  --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  button:not(:disabled), summary, select:not(:disabled), label[for], input[type="date"] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-blue-700);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

@@ -16,6 +16,17 @@ use Inertia\Response;
 
 class VehicleCatalogController extends Controller
 {
+    public function home(Request $request): Response
+    {
+        $request->session()->forget('catalog.period');
+        $today = now(config('app.business_timezone'))->toDateString();
+
+        return Inertia::render('Home', [
+            'filters' => ['pickup_location' => 'Limache', 'start_date' => $today, 'end_date' => $today, 'start_time' => '', 'end_time' => ''],
+            'today' => $today,
+        ]);
+    }
+
     public function index(Request $request): Response
     {
         ReservationRequestController::abortIfPeriodExpired($request);
@@ -71,7 +82,7 @@ class VehicleCatalogController extends Controller
             ]),
         ]);
 
-        return Inertia::render('Home', [
+        return Inertia::render('Vehicles', [
             'vehicles' => $vehicles,
             'filters' => $filters, 'today' => $today,
             'hasSearched' => $hasSearched,
@@ -93,7 +104,7 @@ class VehicleCatalogController extends Controller
             $period = $request->session()->get('catalog.period');
 
             if (! $period || $period['start_date'] < now(config('app.business_timezone'))->toDateString()) {
-                return redirect()->route('home')->with('notice', 'Selecciona las fechas en el catálogo antes de solicitar un vehículo.');
+                return redirect()->route('home')->with('notice', 'Elige las fechas y horas de retiro y devolución antes de solicitar un vehículo.');
             }
 
             return redirect()->to(URL::temporarySignedRoute('rental.request', now()->addHours(2), [

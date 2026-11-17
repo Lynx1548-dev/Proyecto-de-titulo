@@ -8,14 +8,14 @@ function CustomerForm({ titulo, formData, handleChange, errors = {}, required = 
     ...(includeAddress ? [{ name: 'direccion', label: 'Dirección (opcional)', type: 'text', placeholder: 'Calle, número y comuna', maxLength: 255, required: false }] : []),
   ];
   return (
-    <div className="bg-white rounded-2xl shadow-lg p-6">
+    <div className="rounded-2xl border border-slate-200 bg-white p-6">
       <h2 className="text-2xl font-bold mb-6">{titulo}</h2>
       <div className="space-y-5">
         {fields.map((field) => (
           <div key={field.name}>
             <label htmlFor={`contact-${field.name}`} className="block font-medium mb-2">{field.label}</label>
-            <input id={`contact-${field.name}`} type={field.type} name={field.name} value={formData[field.name] ?? ''} onChange={handleChange} placeholder={field.placeholder} maxLength={field.maxLength} required={field.required ?? required} aria-invalid={!!errors[field.name]} aria-describedby={errors[field.name] ? `error-${field.name}` : undefined} className="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500" />
-            {errors[field.name] && <p id={`error-${field.name}`} role="alert" className="mt-2 text-sm text-red-600">{errors[field.name]}</p>}
+            <input id={`contact-${field.name}`} type={field.type} name={field.name} value={formData[field.name] ?? ''} onChange={handleChange} placeholder={field.placeholder} maxLength={field.maxLength} required={field.required ?? required} aria-invalid={!!errors[field.name]} aria-describedby={errors[field.name] ? `error-${field.name}` : undefined} className="w-full min-h-11 rounded-lg border border-slate-500 px-3 py-2 aria-[invalid=true]:border-red-700" />
+            {errors[field.name] && <p id={`error-${field.name}`} role="alert" className="mt-1.5 text-sm font-medium text-red-700">{errors[field.name]}</p>}
           </div>
         ))}
       </div>

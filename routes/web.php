@@ -7,7 +7,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', [VehicleCatalogController::class, 'index'])->name('home');
+Route::get('/', [VehicleCatalogController::class, 'home'])->name('home');
+Route::get('/vehiculos', [VehicleCatalogController::class, 'index'])->name('vehicles');
+Route::inertia('/ayuda', 'Help')->name('help');
 
 Route::get('/solicitud/{vehicle}', [VehicleCatalogController::class, 'requestRental'])->name('rental.request');
 Route::post('/solicitud/{vehicle}', [ReservationRequestController::class, 'store'])->middleware('throttle:10,1');

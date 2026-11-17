@@ -4,11 +4,12 @@ import { describe, expect, test, vi } from 'vitest';
 import { router } from '@inertiajs/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FilterCard from '../../resources/js/Components/FilterCard.jsx';
+import PeriodSearch from '../../resources/js/Components/PeriodSearch.jsx';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 function timeOptions(filters, field = 'return-time') {
-  const html = renderToStaticMarkup(React.createElement(FilterCard, {
+  const html = renderToStaticMarkup(React.createElement(PeriodSearch, {
     filters: {
       pickup_location: 'Limache', start_date: '2026-10-02', end_date: '2026-10-02',
       start_time: '13:00', end_time: '', transmission: '', category: '', min_price: '', max_price: '',
@@ -21,11 +22,11 @@ function timeOptions(filters, field = 'return-time') {
   return html.match(new RegExp(`<select id="${field}".*?</select>`))[0];
 }
 
-function renderCard(filters, props = {}) {
+function renderCard(filters, props = {}, component = PeriodSearch) {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
-  act(() => root.render(React.createElement(FilterCard, {
+  act(() => root.render(React.createElement(component, {
     filters: {
       pickup_location: 'Limache', start_date: '2026-10-02', end_date: '2026-10-02',
       start_time: '13:00', end_time: '13:30', transmission: '', category: '', min_price: '', max_price: '',
@@ -39,7 +40,7 @@ function renderCard(filters, props = {}) {
   return { container, root };
 }
 
-describe('FilterCard', () => {
+describe('PeriodSearch and FilterCard', () => {
   test('same-day return disables times up to and including pickup', () => {
     const options = timeOptions({});
 
@@ -122,7 +123,7 @@ describe('FilterCard', () => {
   });
 
   test('shows errors from the redirect of a directly opened URL', () => {
-    const { container, root } = renderCard({}, { initialErrors: { category: 'Este campo contiene caracteres no válidos.' } });
+    const { container, root } = renderCard({}, { initialErrors: { category: 'Este campo contiene caracteres no válidos.' } }, FilterCard);
 
     const category = container.querySelector('#category');
     expect(category.getAttribute('aria-invalid')).toBe('true');
@@ -152,20 +153,23 @@ describe('FilterCard', () => {
     container.remove();
   });
 
-  test('search keeps form and scroll except on the clean catalog after an expired pickup', () => {
+  test('search keeps form and scroll only while staying on the same page with results or errors', () => {
     const visit = vi.spyOn(router, 'get').mockImplementation(() => {});
+    window.history.replaceState(null, '', '/vehiculos?start_date=2026-10-02');
     const { container, root } = renderCard({});
 
     act(() => container.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(visit.mock.calls[0][0]).toBe('/vehiculos');
     const { preserveState, preserveScroll } = visit.mock.calls[0][2];
-    const keeps = (props) => {
-      const page = { props: { hasSearched: false, errors: {}, ...props } };
+    const keeps = (props, url = '/vehiculos?start_date=2026-10-03') => {
+      const page = { url, props: { hasSearched: false, errors: {}, ...props } };
       return [preserveState(page), preserveScroll(page)];
     };
 
     expect(keeps({ hasSearched: true })).toEqual([true, true]);
     expect(keeps({ errors: { max_price: 'Error' } })).toEqual([true, true]);
     expect(keeps({})).toEqual([false, false]);
+    expect(keeps({ hasSearched: true }, '/')).toEqual([false, false]);
     visit.mockRestore();
     act(() => root.unmount());
     container.remove();
