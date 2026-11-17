@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\ResolvesPositiveIntegerRouteKeys;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -32,6 +33,16 @@ class Vehicle extends Model
             'daily_rate' => 'decimal:2',
             'is_active' => 'boolean',
         ];
+    }
+
+    public static function normalizeLicensePlate(?string $licensePlate): string
+    {
+        return mb_strtoupper(str_replace([' ', '-', '.', '_'], '', trim((string) $licensePlate)));
+    }
+
+    protected function licensePlate(): Attribute
+    {
+        return Attribute::make(set: fn (?string $value): string => self::normalizeLicensePlate($value));
     }
 
     public function vehicleVersion(): BelongsTo

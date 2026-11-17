@@ -17,10 +17,13 @@ use App\Models\Vehicle;
 use App\Models\VehicleCategory;
 use App\Models\VehicleModel;
 use App\Models\VehicleVersion;
+use Exception;
 use Filament\Facades\Filament;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
@@ -431,9 +434,208 @@ class EditVehicleTest extends TestCase
         Livewire::test(EditVehicle::class, ['record' => $vehicle->id])
             ->fillForm(['license_plate' => $other->license_plate, 'daily_rate' => 0])
             ->call('save')
-            ->assertHasFormErrors(['license_plate' => 'unique', 'daily_rate' => 'min']);
+            ->assertHasFormErrors(['license_plate' => 'Ya existe un vehículo con esta patente.', 'daily_rate' => 'min']);
 
         $this->assertSame('ABCD12', $vehicle->fresh()->license_plate);
+    }
+
+    public function test_create_stores_plate_in_uppercase_without_separators(): void
+    {
+        Storage::fake('public');
+        $photo = UploadedFile::fake()->image('vehicle.jpg');
+
+        Livewire::test(CreateVehicle::class)
+            ->fillForm(array_replace($this->vehicleCreateForm($photo), ['license_plate' => ' zx-cv.12 ']))
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $this->assertDatabaseHas('vehicles', ['license_plate' => 'ZXCV12']);
+    }
+
+    public function test_create_rejects_plate_equivalent_to_an_inactive_vehicle(): void
+    {
+        Storage::fake('public');
+        $this->createVehicle()->update(['is_active' => false]);
+        $photo = UploadedFile::fake()->image('vehicle.jpg');
+
+        Livewire::test(CreateVehicle::class)
+            ->fillForm(array_replace($this->vehicleCreateForm($photo), ['license_plate' => 'ab-cd 12']))
+            ->call('create')
+            ->assertHasFormErrors(['license_plate' => 'Ya existe un vehículo con esta patente.']);
+
+        $this->assertSame(1, Vehicle::query()->count());
+    }
+
+    public function test_create_rejects_plate_made_only_of_separators(): void
+    {
+        Storage::fake('public');
+        $photo = UploadedFile::fake()->image('vehicle.jpg');
+
+        Livewire::test(CreateVehicle::class)
+            ->fillForm(array_replace($this->vehicleCreateForm($photo), ['license_plate' => '- . _']))
+            ->call('create')
+            ->assertHasFormErrors(['license_plate' => 'required']);
+
+        $this->assertSame(0, Vehicle::query()->count());
+    }
+
+    public function test_edit_rejects_equivalent_plate_of_another_vehicle_and_accepts_its_own_in_another_format(): void
+    {
+        $vehicle = $this->createVehicle();
+        $other = $vehicle->replicate();
+        $other->license_plate = 'WXYZ34';
+        $other->save();
+
+        Livewire::test(EditVehicle::class, ['record' => $vehicle->id])
+            ->fillForm(['license_plate' => 'wx-yz-34'])
+            ->call('save')
+            ->assertHasFormErrors(['license_plate' => 'Ya existe un vehículo con esta patente.']);
+
+        Livewire::test(EditVehicle::class, ['record' => $vehicle->id])
+            ->fillForm(['license_plate' => 'ab-cd.12'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('ABCD12', $vehicle->fresh()->license_plate);
+        $this->assertSame('WXYZ34', $other->fresh()->license_plate);
+    }
+
+    public function test_create_rejects_plate_equivalent_to_a_historical_variant_without_storing_the_photo(): void
+    {
+        Storage::fake('public');
+        $vehicle = $this->createVehicle();
+        DB::table('vehicles')->where('id', $vehicle->id)->update(['license_plate' => 'ZX-CV-12']);
+        $photo = UploadedFile::fake()->image('vehicle.jpg');
+
+        Livewire::test(CreateVehicle::class)
+            ->fillForm($this->vehicleCreateForm($photo))
+            ->call('create')
+            ->assertHasFormErrors(['license_plate' => 'Ya existe un vehículo con esta patente.']);
+
+        $this->assertSame(1, Vehicle::query()->count());
+        $this->assertDatabaseMissing('brands', ['name' => 'Hyundai']);
+        Storage::disk('public')->assertDirectoryEmpty('vehicles');
+    }
+
+    public function test_create_turns_a_concurrent_plate_conflict_into_a_form_error_without_partial_records_or_photo(): void
+    {
+        Storage::fake('public');
+        $vehicle = $this->createVehicle();
+        $this->insertConflictingPlateOnce('creating', $vehicle);
+        $photo = UploadedFile::fake()->image('vehicle.jpg');
+
+        Livewire::test(CreateVehicle::class)
+            ->fillForm($this->vehicleCreateForm($photo))
+            ->call('create')
+            ->assertHasFormErrors([
+                'license_plate' => 'Ya existe un vehículo con esta patente.',
+                'image' => 'Vuelve a seleccionar la fotografía.',
+            ]);
+
+        $this->assertSame(1, Vehicle::query()->count());
+        $this->assertSame(1, VehicleVersion::query()->count());
+        $this->assertDatabaseMissing('brands', ['name' => 'Hyundai']);
+        $this->assertDatabaseMissing('vehicle_models', ['name' => 'Elantra']);
+        Storage::disk('public')->assertDirectoryEmpty('vehicles');
+    }
+
+    public function test_create_succeeds_after_a_concurrent_plate_conflict_with_a_new_plate_and_photo(): void
+    {
+        Storage::fake('public');
+        $vehicle = $this->createVehicle();
+        $this->insertConflictingPlateOnce('creating', $vehicle);
+        $component = Livewire::test(CreateVehicle::class)
+            ->fillForm($this->vehicleCreateForm(UploadedFile::fake()->image('first.jpg')))
+            ->call('create')
+            ->assertHasFormErrors(['license_plate']);
+
+        $component
+            ->fillForm(['license_plate' => 'QWER56', 'image' => UploadedFile::fake()->image('second.jpg')])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $storedPath = Vehicle::query()->where('license_plate', 'QWER56')->firstOrFail()->image;
+        $this->assertSame([$storedPath], Storage::disk('public')->files('vehicles'));
+    }
+
+    public function test_edit_concurrent_plate_conflict_keeps_the_saved_photo_and_heading(): void
+    {
+        Storage::fake('public');
+        $vehicle = $this->createVehicleWithPhoto('vehicles/current.png');
+        $this->insertConflictingPlateOnce('updating', $vehicle);
+
+        $component = Livewire::test(EditVehicle::class, ['record' => $vehicle->id])
+            ->fillForm(['license_plate' => 'ZXCV12', 'brand' => 'Hyundai'])
+            ->call('save')
+            ->assertHasFormErrors(['license_plate' => 'Ya existe un vehículo con esta patente.'])
+            ->assertHasNoFormErrors(['image']);
+
+        $this->assertSame('Mercedes-Benz A200 · ABCD12', $component->instance()->getSubheading());
+        $this->assertSame('ABCD12', $vehicle->fresh()->license_plate);
+        $this->assertSame('vehicles/current.png', $vehicle->fresh()->image);
+        $this->assertSame(['vehicles/current.png'], Storage::disk('public')->files('vehicles'));
+        $this->assertSame(1, Vehicle::query()->count());
+        $this->assertDatabaseMissing('brands', ['name' => 'Hyundai']);
+    }
+
+    public function test_edit_concurrent_plate_conflict_deletes_only_the_new_photo_and_allows_saving_again(): void
+    {
+        Storage::fake('public');
+        $vehicle = $this->createVehicleWithPhoto('vehicles/current.png');
+        $this->insertConflictingPlateOnce('updating', $vehicle);
+        $component = Livewire::test(EditVehicle::class, ['record' => $vehicle->id])
+            ->set('data.image', [])
+            ->fillForm(['license_plate' => 'ZXCV12', 'image' => UploadedFile::fake()->image('new.png')])
+            ->call('save')
+            ->assertHasFormErrors([
+                'license_plate' => 'Ya existe un vehículo con esta patente.',
+                'image' => 'Vuelve a seleccionar la fotografía.',
+            ]);
+
+        $this->assertSame(['vehicles/current.png'], Storage::disk('public')->files('vehicles'));
+
+        $component
+            ->fillForm(['license_plate' => 'QWER56'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('QWER56', $vehicle->fresh()->license_plate);
+        $this->assertSame('vehicles/current.png', $vehicle->fresh()->image);
+        $this->assertSame(['vehicles/current.png'], Storage::disk('public')->files('vehicles'));
+    }
+
+    public function test_edit_does_not_report_an_unrelated_unique_violation_as_a_duplicate_plate(): void
+    {
+        $vehicle = $this->createVehicle();
+        $violation = (new UniqueConstraintViolationException('pgsql', 'update vehicles', [], new Exception('duplicate key')))
+            ->setIndex('vehicles_other_unique');
+        Vehicle::updating(fn () => throw $violation);
+
+        $this->expectExceptionObject($violation);
+
+        Livewire::test(EditVehicle::class, ['record' => $vehicle->id])
+            ->fillForm(['daily_rate' => 45000])
+            ->call('save');
+    }
+
+    public function test_create_reuses_brand_that_differs_only_in_case_and_spacing(): void
+    {
+        Storage::fake('public');
+        $brand = $this->createVehicle()->vehicleVersion->vehicleModel->brand;
+        $photo = UploadedFile::fake()->image('vehicle.jpg');
+
+        Livewire::test(CreateVehicle::class)
+            ->fillForm(array_replace($this->vehicleCreateForm($photo), [
+                'brand' => ' MERCEDES-benz ',
+                'model' => 'A200',
+                'category' => 'Hatchback',
+            ]))
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(1, Brand::query()->count());
+        $this->assertSame('Mercedes-Benz', $brand->fresh()->name);
+        $this->assertSame($brand->id, Vehicle::query()->where('license_plate', 'ZXCV12')->firstOrFail()->vehicleVersion->vehicleModel->brand_id);
     }
 
     public function test_category_conflicts_are_rejected_without_changing_shared_models(): void
@@ -529,6 +731,35 @@ class EditVehicleTest extends TestCase
             'is_disabled' => false,
             'image' => $image,
         ];
+    }
+
+    private function insertConflictingPlateOnce(string $modelEvent, Vehicle $vehicle): void
+    {
+        $hasInserted = false;
+
+        Vehicle::{$modelEvent}(function () use (&$hasInserted, $vehicle): void {
+            if ($hasInserted) {
+                return;
+            }
+
+            $hasInserted = true;
+            DB::table('vehicles')->insert([
+                'vehicle_version_id' => $vehicle->vehicle_version_id,
+                'year' => 2024,
+                'license_plate' => 'ZXCV12',
+                'daily_rate' => 35000,
+                'is_active' => true,
+            ]);
+        });
+    }
+
+    private function createVehicleWithPhoto(string $path): Vehicle
+    {
+        Storage::disk('public')->put($path, UploadedFile::fake()->image(basename($path))->get());
+        $vehicle = $this->createVehicle();
+        $vehicle->update(['image' => $path]);
+
+        return $vehicle;
     }
 
     private function createVehicle(): Vehicle

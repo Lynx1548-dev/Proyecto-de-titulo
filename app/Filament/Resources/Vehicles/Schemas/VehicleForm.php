@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Vehicles\Schemas;
 
+use App\Models\Vehicle;
 use App\Models\VehicleCategory;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
@@ -9,6 +10,8 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Contracts\Database\Query\Expression;
+use Illuminate\Support\Facades\DB;
 
 class VehicleForm
 {
@@ -57,7 +60,13 @@ class VehicleForm
                         TextInput::make('license_plate')
                             ->label('Patente')
                             ->maxLength(20)
-                            ->unique(ignoreRecord: true)
+                            ->mutateStateForValidationUsing(fn (?string $state): string => Vehicle::normalizeLicensePlate($state))
+                            // Same expression as the normalized index, so historical plates with separators count before the photo is stored.
+                            ->scopedUnique(
+                                column: fn (): Expression => DB::raw("UPPER(REPLACE(REPLACE(REPLACE(REPLACE(license_plate, ' ', ''), '-', ''), '.', ''), '_', ''))"),
+                                ignoreRecord: true,
+                            )
+                            ->validationMessages(['unique' => 'Ya existe un vehículo con esta patente.'])
                             ->required(),
                     ]),
 

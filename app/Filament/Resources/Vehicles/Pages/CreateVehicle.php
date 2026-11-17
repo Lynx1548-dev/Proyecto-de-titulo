@@ -9,6 +9,8 @@ use App\Models\VehicleModel;
 use App\Models\VehicleVersion;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Validation\ValidationException;
 
 class CreateVehicle extends CreateRecord
@@ -62,9 +64,7 @@ class CreateVehicle extends CreateRecord
         $data['is_active'] = ! ($data['is_disabled'] ?? false);
         unset($data['is_disabled']);
         // Buscar o crear la marca
-        $brand = Brand::firstOrCreate([
-            'name' => trim($data['brand']),
-        ]);
+        $brand = Brand::findOrCreateByName($data['brand']);
 
         // Buscar o crear la categoría
         $category = VehicleCategory::firstOrCreate([
@@ -112,5 +112,14 @@ class CreateVehicle extends CreateRecord
         );
 
         return $data;
+    }
+
+    protected function handleRecordCreation(array $data): Model
+    {
+        try {
+            return parent::handleRecordCreation($data);
+        } catch (UniqueConstraintViolationException $exception) {
+            VehicleResource::rejectConcurrentLicensePlate($exception, $this->data, $data['image'] ?? null);
+        }
     }
 }
