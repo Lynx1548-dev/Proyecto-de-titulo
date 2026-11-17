@@ -10,6 +10,8 @@ use App\Models\VehicleModel;
 use App\Models\VehicleVersion;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Validation\ValidationException;
 
 class EditVehicle extends EditRecord
@@ -56,7 +58,7 @@ class EditVehicle extends EditRecord
     {
         $data['is_active'] = ! ($data['is_disabled'] ?? false);
         unset($data['is_disabled']);
-        $brand = Brand::firstOrCreate(['name' => trim($data['brand'])]);
+        $brand = Brand::findOrCreateByName($data['brand']);
         $category = VehicleCategory::firstOrCreate(['name' => trim($data['category'])]);
         $model = VehicleModel::firstOrCreate([
             'brand_id' => $brand->id,
@@ -83,6 +85,18 @@ class EditVehicle extends EditRecord
         unset($data['brand'], $data['model'], $data['category'], $data['transmission'], $data['fuel_type'], $data['passenger_capacity'], $data['luggage_capacity']);
 
         return $data;
+    }
+
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        try {
+            return parent::handleRecordUpdate($record, $data);
+        } catch (UniqueConstraintViolationException $exception) {
+            // The aborted PostgreSQL transaction rejects queries, so restore the loaded values without refresh().
+            $record->setRawAttributes($record->getRawOriginal());
+
+            VehicleResource::rejectConcurrentLicensePlate($exception, $this->data, $data['image'] ?? null, $record->image);
+        }
     }
 
     protected function getSaveFormAction(): Action

@@ -14,6 +14,9 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 class VehicleResource extends Resource
 {
@@ -60,6 +63,28 @@ class VehicleResource extends Resource
             'Marca' => $record->vehicleVersion?->vehicleModel?->brand?->name ?? '-',
             'Modelo' => $record->vehicleVersion?->vehicleModel?->name ?? '-',
         ];
+    }
+
+    /**
+     * Turns a plate taken by a concurrent save into form errors and deletes only the photo stored by that attempt.
+     *
+     * @param  array<string, mixed>  $formData
+     */
+    public static function rejectConcurrentLicensePlate(UniqueConstraintViolationException $exception, array &$formData, ?string $attemptedImage, ?string $savedImage = null): never
+    {
+        if (! in_array($exception->index, ['vehicles_license_plate_unique', 'vehicles_license_plate_normalized_unique'], true)) {
+            throw $exception;
+        }
+
+        $errors = ['data.license_plate' => 'Ya existe un vehículo con esta patente.'];
+
+        if (filled($attemptedImage) && $attemptedImage !== $savedImage) {
+            Storage::disk('public')->delete($attemptedImage);
+            $formData['image'] = array_filter([$savedImage]);
+            $errors['data.image'] = 'Vuelve a seleccionar la fotografía.';
+        }
+
+        throw ValidationException::withMessages($errors);
     }
 
     public static function form(Schema $schema): Schema
