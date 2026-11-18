@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Head, Link, useForm } from '@inertiajs/react';
 import VehicleSummary from '../Components/VehicleSummary';
 import RentalForm from '../Components/RentalForm';
@@ -6,20 +7,16 @@ import { formatRutInput } from '../Components/formatRut';
 import Navbar from '../Components/Navbar';
 import FlashMessages from '../Components/FlashMessages';
 
-/** The last results page viewed, when it belongs to this same period, so its filters and page survive going back. */
-function lastResultsUrlFor(period) {
-  try {
-    const stored = window.sessionStorage.getItem('lastResultsUrl');
-    const query = new URLSearchParams(stored?.split('?')[1] ?? '');
-    return stored && Object.entries(period).every(([key, value]) => query.get(key) === value) ? stored : null;
-  } catch {
-    return null;
-  }
-}
+const periodFields = ['start_date', 'end_date', 'start_time', 'end_time'];
 
-function RequestRental({ vehicle, period, submitUrl, days }) {
+function RequestRental({ vehicle, period, submitUrl, resultsUrl, days }) {
   const { data, setData, post, processing, errors } = useForm({ nombre: '', apellido: '', rut: '', correo: '', telefono: '', direccion: '' });
-  const resultsUrl = lastResultsUrlFor(period) ?? `/vehiculos?${new URLSearchParams(period).toString()}`;
+  const formRef = useRef(null);
+  const periodError = periodFields.map((field) => errors[field]).find(Boolean);
+  // Runs after the render so the period alert exists; a selector list matches in document order, so this is the first invalid field on screen.
+  useEffect(() => {
+    if (Object.keys(errors).length) formRef.current?.querySelector('#period-error, [aria-invalid="true"]')?.focus();
+  }, [errors]);
   const handleCustomerChange = (event) => {
     const input = event.currentTarget;
     const { name, value, selectionStart } = input;
@@ -47,10 +44,10 @@ function RequestRental({ vehicle, period, submitUrl, days }) {
           <h1 className="mt-2 mb-8 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Solicitar arriendo</h1>
           <FlashMessages />
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            <form onSubmit={handleSubmit} className="lg:col-span-2 space-y-8">
+            <form ref={formRef} onSubmit={handleSubmit} className="lg:col-span-2 space-y-8">
               <RentalForm fechaInicio={period.start_date} fechaFin={period.end_date} horaInicio={period.start_time} horaFin={period.end_time} />
               <p className="text-slate-700">Para cambiar las fechas u horas, <Link href={resultsUrl} className="font-semibold text-blue-800 underline underline-offset-4">vuelve a los resultados</Link> y usa «Cambiar fechas».</p>
-              {(errors.start_date || errors.end_date || errors.start_time || errors.end_time) && <p role="alert" className="font-medium text-red-700">{errors.start_date || errors.end_date || errors.start_time || errors.end_time}</p>}
+              {periodError && <p id="period-error" role="alert" tabIndex={-1} className="font-medium text-red-700">{periodError}</p>}
               <CustomerForm titulo="Datos del arrendatario" formData={data} handleChange={handleCustomerChange} errors={errors} required includeAddress />
               <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5">
                 <p id="review-notice" className="mb-4 text-slate-800">

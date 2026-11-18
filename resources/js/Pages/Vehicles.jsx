@@ -20,12 +20,12 @@ function Vehicles({ vehicles, filters, filterOptions, today, hasSearched }) {
   const [isLoading, setIsLoading] = useState(false);
   const changeDatesButton = useRef(null);
 
-  // Lets «Volver a los resultados» return to this exact page, filters included.
+  // Lets the navbar's «Vehículos» link return to this exact page, filters included.
   useEffect(() => {
     try {
       if (hasSearched) window.sessionStorage.setItem('lastResultsUrl', url);
     } catch {
-      // Without storage the request page falls back to the period alone.
+      // Without storage the navbar link opens the empty catalog.
     }
   }, [url, hasSearched]);
 

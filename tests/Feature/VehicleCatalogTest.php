@@ -42,6 +42,7 @@ use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Session\TokenMismatchException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -492,6 +493,68 @@ class VehicleCatalogTest extends TestCase
 
         $this->post($url, $this->contact())->assertTooManyRequests();
         $this->assertDatabaseCount('reservation_requests', 1);
+    }
+
+    public function test_searches_bookmarked_on_the_home_page_open_in_the_catalog(): void
+    {
+        $query = ['start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00'];
+
+        $this->get(route('home', $query))->assertRedirect(route('vehicles', $query));
+    }
+
+    public function test_invalid_bookmarked_searches_stop_on_the_home_page_with_their_error(): void
+    {
+        $query = ['start_date' => '2026-10-06', 'end_date' => '2026-10-02', 'start_time' => '13:00', 'end_time' => '18:00'];
+
+        $catalog = $this->assertRedirectsTo($this->get(route('home', $query)), '/vehiculos', $query);
+        $home = $this->assertRedirectsTo($this->get($catalog), '/', $query);
+        $this->get($home)->assertOk()->assertInertia(fn (Assert $page) => $page->component('Home')
+            ->has('errors.end_date')->where('filters.start_date', '2026-10-06')->where('filters.end_date', '2026-10-02'));
+    }
+
+    public function test_bookmarked_searches_with_invalid_filters_keep_their_period_and_explain_the_filter(): void
+    {
+        $query = ['start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00', 'min_price' => '55000', 'max_price' => '40000'];
+
+        $catalog = $this->assertRedirectsTo($this->get(route('home', $query)), '/vehiculos', $query);
+        $home = $this->assertRedirectsTo($this->get($catalog), '/', $query);
+        $this->get($home)->assertOk()->assertInertia(fn (Assert $page) => $page->component('Home')
+            ->where('filters.start_date', '2026-10-02')->where('filters.start_time', '13:00')
+            ->where('flash.notice', fn (string $notice): bool => str_contains($notice, 'El precio máximo debe ser igual o superior al precio mínimo.')));
+    }
+
+    public function test_pages_past_the_last_result_return_to_the_last_page_with_their_notice(): void
+    {
+        $this->vehicle();
+        $query = ['start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00'];
+        $notice = 'Este vehículo ya no está disponible.';
+
+        // Flashed by the redirect that sent the user to the now-empty page.
+        $response = $this->withSession(['notice' => $notice, '_flash.old' => ['notice']])->get(route('vehicles', $query + ['page' => 2]));
+        $lastPage = $this->assertRedirectsTo($response, '/vehiculos', $query + ['page' => '1']);
+        $this->get($lastPage)->assertOk()->assertInertia(fn (Assert $page) => $page->where('flash.notice', $notice)
+            ->where('vehicles.current_page', 1)->has('vehicles.data', 1));
+    }
+
+    public function test_pages_without_a_search_are_not_adjusted(): void
+    {
+        $this->get(route('vehicles', ['page' => 2]))->assertOk()->assertInertia(fn (Assert $page) => $page->where('hasSearched', false));
+    }
+
+    public function test_submitted_requests_return_to_the_results_their_link_came_from(): void
+    {
+        $this->vehicle();
+        $period = ['start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00'];
+        $filters = ['transmission' => 'Automática', 'category' => 'SUV', 'max_price' => '50000'];
+        $requestUrl = $this->get(route('vehicles', $period + $filters))->viewData('page')['props']['vehicles']['data'][0]['request_url'];
+        // Another tab searching the same period must not change where this request returns.
+        $this->get(route('vehicles', $period + ['category' => 'Citycar']))->assertOk();
+
+        // Signed links sort their parameters, so the query is compared as a set rather than as text.
+        $location = $this->post($requestUrl, $this->contact())->assertRedirect()->headers->get('Location');
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        $this->assertSame(route('vehicles'), strtok($location, '?'));
+        $this->assertEquals($period + $filters + ['page' => '1'], $query);
     }
 
     public function test_altered_request_links_are_rejected_even_after_expiring(): void
@@ -1930,6 +1993,17 @@ class VehicleCatalogTest extends TestCase
     private function contact(): array
     {
         return ['nombre' => 'Ana', 'apellido' => 'Pérez', 'rut' => '12.345.678-5', 'correo' => 'ana@example.com', 'telefono' => '+56 9 1234 5678', 'direccion' => 'Av. República 123, Limache'];
+    }
+
+    /** Redirects reorder their query and may add defaults, so only the path and the expected parameters are compared. */
+    private function assertRedirectsTo(TestResponse $response, string $path, array $query): string
+    {
+        $location = (string) $response->assertRedirect()->headers->get('Location');
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $actualQuery);
+        $this->assertSame($path, parse_url($location, PHP_URL_PATH) ?? '/');
+        $this->assertEquals($query, Arr::only($actualQuery, array_keys($query)));
+
+        return $location;
     }
 
     private function vehicle(string $category = 'SUV', string $transmission = 'Automática', bool $active = true): Vehicle

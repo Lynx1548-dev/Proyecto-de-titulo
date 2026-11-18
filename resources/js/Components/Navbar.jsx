@@ -1,5 +1,5 @@
 import { Link, usePage } from "@inertiajs/react";
-import { useState } from "react";
+import { useReducer, useState } from "react";
 
 const sections = [
   { label: "Rentacar", href: "/", matches: (path) => path === "/" },
@@ -7,9 +7,30 @@ const sections = [
   { label: "Ayuda", href: "/ayuda", matches: (path) => path.startsWith("/ayuda") },
 ];
 
+const santiagoNow = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago", dateStyle: "short", timeStyle: "short" }).format(new Date());
+
+/** «Vehículos» returns to the results on screen, to the ones a request came from, or to this tab's last search while its pickup is still ahead. */
+function hrefFor(section, url, resultsUrl) {
+  if (section.href !== "/vehiculos") return section.href;
+  // The stored search is written after this render, so on the results page the current URL is the fresh one.
+  if (url.split("?")[0] === "/vehiculos") return url;
+  if (resultsUrl) return resultsUrl;
+  try {
+    const stored = window.sessionStorage.getItem("lastResultsUrl");
+    const query = new URLSearchParams(stored?.split("?")[1] ?? "");
+    // Same "YYYY-MM-DD HH:mm" shape on both sides, so the text comparison orders them by time.
+    return stored && `${query.get("start_date")} ${query.get("start_time")}` > santiagoNow() ? stored : section.href;
+  } catch {
+    return section.href;
+  }
+}
+
 function Navbar() {
-  const path = usePage().url.split("?")[0];
+  const { url, props } = usePage();
+  const path = url.split("?")[0];
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  // Re-rendering just before the click checks the stored search's pickup at activation, not only at page load.
+  const [, refreshLinks] = useReducer((count) => count + 1, 0);
   const linkClass = (isActive) =>
     `inline-flex min-h-11 items-center border-b-[3px] px-1 font-semibold transition-colors ${isActive ? "border-blue-700 text-blue-800" : "border-transparent text-slate-700 hover:border-slate-400 hover:text-slate-900"}`;
   const staffLink = (
@@ -29,7 +50,7 @@ function Navbar() {
           <ul className="flex gap-8">
             {sections.map((section) => (
               <li key={section.href}>
-                <Link href={section.href} aria-current={section.matches(path) ? "page" : undefined} className={linkClass(section.matches(path))}>
+                <Link href={hrefFor(section, url, props.resultsUrl)} onPointerDown={refreshLinks} onKeyDown={refreshLinks} aria-current={section.matches(path) ? "page" : undefined} className={linkClass(section.matches(path))}>
                   {section.label}
                 </Link>
               </li>
@@ -54,7 +75,7 @@ function Navbar() {
           <ul className="flex flex-col gap-1 pt-2">
             {sections.map((section) => (
               <li key={section.href}>
-                <Link href={section.href} aria-current={section.matches(path) ? "page" : undefined} className={linkClass(section.matches(path))}>
+                <Link href={hrefFor(section, url, props.resultsUrl)} onPointerDown={refreshLinks} onKeyDown={refreshLinks} aria-current={section.matches(path) ? "page" : undefined} className={linkClass(section.matches(path))}>
                   {section.label}
                 </Link>
               </li>

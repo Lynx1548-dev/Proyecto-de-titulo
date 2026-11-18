@@ -6,6 +6,7 @@ use App\Models\Vehicle;
 use App\Services\RentalPeriod;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -16,18 +17,32 @@ use Inertia\Response;
 
 class VehicleCatalogController extends Controller
 {
-    public function home(Request $request): Response
+    /** Searches bookmarked before the results moved to /vehiculos open there, unless the catalog just rejected them back here. */
+    public function home(Request $request): Response|RedirectResponse
     {
+        if ($request->filled(['start_date', 'end_date']) && ! $request->session()->has('errors')) {
+            return redirect()->route('vehicles', $request->query());
+        }
+
         $request->session()->forget('catalog.period');
         $today = now(config('app.business_timezone'))->toDateString();
+        $period = ['start_date', 'end_date', 'start_time', 'end_time'];
+        // The search form only shows period errors, so a rejected filter from an old bookmark is explained in a notice.
+        $filterErrors = Arr::except($request->session()->get('errors')?->getMessages() ?? [], $period);
+        if ($filterErrors) {
+            $request->session()->now('notice', 'Tu búsqueda guardada tenía un filtro no válido: '.Arr::first($filterErrors)[0].' Busca de nuevo para ver los vehículos disponibles.');
+        }
 
         return Inertia::render('Home', [
-            'filters' => ['pickup_location' => 'Limache', 'start_date' => $today, 'end_date' => $today, 'start_time' => '', 'end_time' => ''],
+            'filters' => array_merge(
+                ['pickup_location' => 'Limache', 'start_date' => $today, 'end_date' => $today, 'start_time' => '', 'end_time' => ''],
+                array_filter(Arr::only($request->query(), $period), 'is_string'),
+            ),
             'today' => $today,
         ]);
     }
 
-    public function index(Request $request): Response
+    public function index(Request $request): Response|RedirectResponse
     {
         ReservationRequestController::abortIfPeriodExpired($request);
         $today = now(config('app.business_timezone'))->toDateString();
@@ -75,11 +90,18 @@ class VehicleCatalogController extends Controller
             ->when(filled($filters['min_price']), fn ($query) => $query->where('daily_rate', '>=', $filters['min_price']))
             ->when(filled($filters['max_price']), fn ($query) => $query->where('daily_rate', '<=', $filters['max_price']))
             ->orderByDesc('id')->paginate(9)->appends($filters);
+        // Results can shrink while a request link is open, leaving its page empty; the reflash keeps the notice that sent the user back.
+        if ($hasSearched && $vehicles->currentPage() > $vehicles->lastPage()) {
+            $request->session()->reflash();
+
+            return redirect()->to($vehicles->url($vehicles->lastPage()));
+        }
+        $resultsQuery = array_filter(Arr::only($filters, ReservationRequestController::RESULTS_FILTERS), 'filled') + ['page' => $vehicles->currentPage()];
         $vehicles->through(fn (Vehicle $vehicle): array => $this->serializeVehicle($vehicle) + [
             'request_url' => URL::temporarySignedRoute('rental.request', now()->addHours(2), [
                 'vehicle' => $vehicle->id, 'start_date' => $filters['start_date'], 'end_date' => $filters['end_date'],
                 'start_time' => $filters['start_time'], 'end_time' => $filters['end_time'],
-            ]),
+            ] + $resultsQuery),
         ]);
 
         return Inertia::render('Vehicles', [
@@ -115,14 +137,14 @@ class VehicleCatalogController extends Controller
         $period = ReservationRequestController::selectedPeriod($request);
 
         if (! ReservationRequestController::isAvailable($vehicle, $period)) {
-            return ReservationRequestController::backToCatalog($period);
+            return ReservationRequestController::backToCatalog($request, $period);
         }
 
         $vehicle->load(['vehicleVersion.vehicleModel.brand', 'vehicleVersion.vehicleModel.vehicleCategory']);
 
         return Inertia::render('RequestRental', [
             'id' => $vehicle->id, 'vehicle' => $this->serializeVehicle($vehicle), 'period' => $period,
-            'submitUrl' => $request->fullUrl(),
+            'submitUrl' => $request->fullUrl(), 'resultsUrl' => ReservationRequestController::catalogUrl($request, $period),
             'days' => max(1, (int) Carbon::parse($period['start_date'])->diffInDays(Carbon::parse($period['end_date']))),
         ]);
     }
