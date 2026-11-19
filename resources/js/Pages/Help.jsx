@@ -47,7 +47,7 @@ function Help() {
           <section aria-labelledby="search-help-title" className="mb-10">
             <h2 id="search-help-title" className={headingClass}>Cómo buscar un vehículo</h2>
             <ol className="list-decimal space-y-2 pl-6 text-slate-800">
-              <li>En <Link href="/" className="font-semibold text-blue-800 underline underline-offset-4">Rentacar</Link>, elige la fecha y la hora de retiro y de devolución.</li>
+              <li>En <Link href="/" className="font-semibold text-blue-800 underline underline-offset-4">Inicio</Link>, elige la fecha y la hora de retiro y de devolución.</li>
               <li>Pulsa «Buscar vehículos». Verás solo los vehículos libres en ese período.</li>
               <li>En Vehículos puedes filtrar por tipo, transmisión y precio diario, o usar «Cambiar fechas».</li>
               <li>Pulsa «Solicitar arriendo» en el vehículo que prefieras y completa tus datos.</li>

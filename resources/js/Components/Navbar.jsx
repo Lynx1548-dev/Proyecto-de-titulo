@@ -2,7 +2,7 @@ import { Link, usePage } from "@inertiajs/react";
 import { useReducer, useState } from "react";
 
 const sections = [
-  { label: "Rentacar", href: "/", matches: (path) => path === "/" },
+  { label: "Inicio", href: "/", matches: (path) => path === "/" },
   { label: "Vehículos", href: "/vehiculos", matches: (path) => path.startsWith("/vehiculos") || path.startsWith("/solicitud") },
   { label: "Ayuda", href: "/ayuda", matches: (path) => path.startsWith("/ayuda") },
 ];
@@ -42,7 +42,7 @@ function Navbar() {
   return (
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-4 py-2 sm:px-6">
-        <Link href="/" className="text-2xl font-bold tracking-tight text-blue-700">
+        <Link href="/" className="inline-flex min-h-11 items-center text-2xl font-bold tracking-tight text-blue-700">
           Rentacar
         </Link>
 

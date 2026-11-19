@@ -19,7 +19,7 @@ export function FieldError({ field, errors }) {
   return errors[field] ? <p id={`error-${field}`} role="alert" className="mt-1.5 text-sm font-medium text-red-700">{errors[field]}</p> : null;
 }
 
-/** Period search shared by Rentacar and «Cambiar fechas»; submits the catalog GET with the applied filters. */
+/** Period search shared by Inicio and «Cambiar fechas»; submits the catalog GET with the applied filters. */
 function PeriodSearch({ id, filters, today, initialErrors = {}, onSearched, onCancel }) {
   const { data, setData, get, transform, processing, errors, setError, clearErrors } = useForm(filters);
   // A directly opened URL that fails validation redirects here with errors useForm never received; later searches set their own.

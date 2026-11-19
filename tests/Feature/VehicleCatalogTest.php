@@ -586,7 +586,7 @@ class VehicleCatalogTest extends TestCase
         $vehicle = $this->vehicle();
         $alteredUrl = str_replace('2026-10-06', '2026-10-09', $this->requestUrl($vehicle->id));
 
-        $this->get($alteredUrl)->assertForbidden();
+        $this->get($alteredUrl)->assertForbidden()->assertSee('Acceso denegado');
         $this->post($alteredUrl, $this->contact())->assertForbidden();
         $this->travel(3)->hours();
         $this->get($alteredUrl)->assertForbidden();
