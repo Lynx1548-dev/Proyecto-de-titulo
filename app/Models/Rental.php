@@ -54,20 +54,26 @@ class Rental extends Model
 
     public function scopeOverdue(Builder $query): Builder
     {
-        $today = now(config('app.business_timezone'))->toDateString();
+        $now = now(config('app.business_timezone'));
+        $today = $now->toDateString();
 
-        return $query->where(function (Builder $query) use ($today): void {
+        return $query->where(function (Builder $query) use ($now, $today): void {
             $query->where(fn (Builder $query) => $query->where('status', 'reserved')->whereDate('start_date', '<', $today))
-                ->orWhere(fn (Builder $query) => $query->where('status', 'active')->whereDate('end_date', '<', $today));
+                ->orWhere(fn (Builder $query) => $query->where('status', 'active')->where(fn (Builder $query) => $query->whereDate('end_date', '<', $today)
+                    ->orWhere(fn (Builder $query) => $query->whereDate('end_date', $today)
+                        ->whereTime('end_time', '<', $now->format('H:i')))));
         });
     }
 
     public function isOverdue(): bool
     {
-        $today = now(config('app.business_timezone'))->toDateString();
+        $now = now(config('app.business_timezone'));
+        $today = $now->toDateString();
 
         return ($this->status === 'reserved' && $this->start_date->toDateString() < $today)
-            || ($this->status === 'active' && $this->end_date->toDateString() < $today);
+            || ($this->status === 'active' && ($this->end_time === null
+                ? $this->end_date->toDateString() < $today
+                : $this->end_date->toDateString().' '.substr($this->end_time, 0, 5) < $now->format('Y-m-d H:i')));
     }
 
     public function displayStatus(): string

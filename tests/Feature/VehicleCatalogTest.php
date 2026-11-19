@@ -1196,6 +1196,32 @@ class VehicleCatalogTest extends TestCase
         $this->assertTrue(Vehicle::query()->whereKey($request->vehicle_id)->availableBetween('2026-10-05', '2026-10-06')->exists());
     }
 
+    public function test_active_rental_with_agreed_return_time_becomes_overdue_from_the_next_minute(): void
+    {
+        $timed = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-02', 'end_time' => '18:00', 'status' => 'active']);
+        $untimed = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-02', 'status' => 'active']);
+        $futureSearch = '/vehiculos?start_date=2026-10-05&end_date=2026-10-06&start_time=09:00&end_time=18:00';
+
+        $this->travelTo(Carbon::parse('2026-10-02 18:00:59', config('app.business_timezone')));
+
+        $this->assertSame('Activo', $timed->fresh()->displayStatus());
+        $this->assertFalse(Rental::query()->overdue()->whereKey($timed)->exists());
+        $this->get($futureSearch)->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 2));
+
+        $this->travelTo(Carbon::parse('2026-10-02 18:01', config('app.business_timezone')));
+
+        $this->assertSame('Atrasado', $timed->fresh()->displayStatus());
+        $this->assertTrue(Rental::query()->overdue()->whereKey($timed)->exists());
+        $this->assertSame('Activo', $untimed->fresh()->displayStatus());
+        $this->assertFalse(Rental::query()->overdue()->whereKey($untimed)->exists());
+        $this->get($futureSearch)->assertInertia(fn (Assert $page) => $page->has('vehicles.data', 1)->where('vehicles.data.0.id', $untimed->vehicle_id));
+
+        $this->travelTo(Carbon::parse('2026-10-03 00:00', config('app.business_timezone')));
+
+        $this->assertSame('Atrasado', $untimed->fresh()->displayStatus());
+        $this->assertTrue(Rental::query()->overdue()->whereKey($untimed)->exists());
+    }
+
     public function test_overdue_reservation_cancellation_emails_associated_customer_once_and_releases_vehicle(): void
     {
         $request = $this->pendingRequest('2026-10-02', '2026-10-03');
