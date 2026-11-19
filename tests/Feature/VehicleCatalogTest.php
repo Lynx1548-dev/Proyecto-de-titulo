@@ -499,7 +499,7 @@ class VehicleCatalogTest extends TestCase
     {
         $query = ['start_date' => '2026-10-02', 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00'];
 
-        $this->get(route('home', $query))->assertRedirect(route('vehicles', $query));
+        $this->get(route('home', $query))->assertRedirect(route('vehicles', $query + ['bookmark' => 1]));
     }
 
     public function test_invalid_bookmarked_searches_stop_on_the_home_page_with_their_error(): void
@@ -510,6 +510,30 @@ class VehicleCatalogTest extends TestCase
         $home = $this->assertRedirectsTo($this->get($catalog), '/', $query);
         $this->get($home)->assertOk()->assertInertia(fn (Assert $page) => $page->component('Home')
             ->has('errors.end_date')->where('filters.start_date', '2026-10-06')->where('filters.end_date', '2026-10-02'));
+    }
+
+    public function test_invalid_bookmarked_searches_linked_from_another_page_still_return_to_the_home_form(): void
+    {
+        $query = ['start_date' => '2026-10-06', 'end_date' => '2026-10-02', 'start_time' => '13:00', 'end_time' => '18:00'];
+        $this->withHeader('Referer', route('help'));
+
+        $catalog = $this->assertRedirectsTo($this->get(route('home', $query)), '/vehiculos', $query);
+        // Another tab's search in the same session keeps its own return while the bookmark redirect is pending.
+        $this->get(route('vehicles', ['min_price' => '55000', 'max_price' => '40000']))->assertRedirect(route('help'));
+        $home = $this->assertRedirectsTo($this->get($catalog), '/', $query);
+        $this->assertStringNotContainsString('bookmark', $home);
+    }
+
+    public function test_bookmarked_searches_with_malformed_text_reopen_the_home_form_with_default_dates(): void
+    {
+        $query = ['start_date' => "\xFF", 'end_date' => '2026-10-06', 'start_time' => '13:00', 'end_time' => '18:00'];
+
+        $this->get(route('home', ['start_date' => "\xFF"]))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('Home')->where('filters.start_date', '2026-10-01'));
+        $catalog = $this->assertRedirectsTo($this->get(route('home', $query)), '/vehiculos', $query);
+        $home = $this->assertRedirectsTo($this->get($catalog), '/', $query);
+        $this->get($home)->assertOk()->assertInertia(fn (Assert $page) => $page->component('Home')
+            ->has('errors.start_date')->where('filters.start_date', '2026-10-01')->where('filters.end_date', '2026-10-06'));
     }
 
     public function test_bookmarked_searches_with_invalid_filters_keep_their_period_and_explain_the_filter(): void

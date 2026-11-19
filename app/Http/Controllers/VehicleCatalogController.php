@@ -21,7 +21,7 @@ class VehicleCatalogController extends Controller
     public function home(Request $request): Response|RedirectResponse
     {
         if ($request->filled(['start_date', 'end_date']) && ! $request->session()->has('errors')) {
-            return redirect()->route('vehicles', $request->query());
+            return redirect()->route('vehicles', $request->query() + ['bookmark' => 1]);
         }
 
         $request->session()->forget('catalog.period');
@@ -36,7 +36,8 @@ class VehicleCatalogController extends Controller
         return Inertia::render('Home', [
             'filters' => array_merge(
                 ['pickup_location' => 'Limache', 'start_date' => $today, 'end_date' => $today, 'start_time' => '', 'end_time' => ''],
-                array_filter(Arr::only($request->query(), $period), 'is_string'),
+                // Malformed UTF-8 can't be JSON-encoded into the page props, so it falls back to the defaults beside its error.
+                array_filter(Arr::only($request->query(), $period), fn (mixed $value): bool => is_string($value) && mb_check_encoding($value, 'UTF-8')),
             ),
             'today' => $today,
         ]);
@@ -45,6 +46,10 @@ class VehicleCatalogController extends Controller
     public function index(Request $request): Response|RedirectResponse
     {
         ReservationRequestController::abortIfPeriodExpired($request);
+        // A redirected bookmark keeps the referrer of the page that linked it, so its errors are sent back to the home form instead.
+        if ($request->boolean('bookmark')) {
+            $request->headers->set('referer', route('home', Arr::except($request->query(), 'bookmark')));
+        }
         $today = now(config('app.business_timezone'))->toDateString();
         $startDateInput = $request->input('start_date');
         $endDateMinimum = validator(['start_date' => $startDateInput], ['start_date' => 'date_format:Y-m-d'])->passes() ? $startDateInput : $today;
