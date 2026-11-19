@@ -45,11 +45,14 @@ class Rental extends Model
             return false;
         }
 
-        $today = now(config('app.business_timezone'))->toDateString();
+        $now = now(config('app.business_timezone'));
+        $today = $now->toDateString();
         $startDate = $this->start_date->toDateString();
         $endDate = $this->end_date->toDateString();
 
-        return $startDate <= $today && ($endDate > $today || ($startDate === $today && $endDate === $today));
+        // Unknown historical return times keep the whole-day window.
+        return $startDate <= $today && ($endDate > $today || ($startDate === $today && $endDate === $today
+            && ($this->end_time === null || $now->lte($now->copy()->setTimeFromTimeString($this->end_time)))));
     }
 
     public function scopeOverdue(Builder $query): Builder

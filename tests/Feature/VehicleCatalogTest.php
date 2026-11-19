@@ -1469,6 +1469,60 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame('active', $rental->fresh()->status);
     }
 
+    #[TestWith(['14:00:00', '14:00:00', true])]
+    #[TestWith(['14:00:00', '14:00:01', false])]
+    #[TestWith([null, '23:59:59', true])]
+    public function test_same_day_delivery_is_allowed_until_the_agreed_return_instant(?string $endTime, string $attemptedAt, bool $allowed): void
+    {
+        $user = User::factory()->create();
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-01',
+            'start_time' => '13:00', 'end_time' => $endTime, 'status' => 'reserved', 'created_by_user_id' => $user->id]);
+        $this->travelTo(Carbon::parse('2026-10-01 '.$attemptedAt, config('app.business_timezone')));
+        Mail::fake();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+
+        $allowed
+            ? Livewire::test(ListRentals::class)->assertActionVisible(TestAction::make('start')->table($rental))
+            : Livewire::test(ListRentals::class)->assertActionHidden(TestAction::make('start')->table($rental));
+
+        try {
+            app(RentalWorkflow::class)->start($rental);
+            $this->assertTrue($allowed, 'Delivery must be rejected after the agreed return time.');
+            $this->assertSame('active', $rental->fresh()->status);
+            Mail::assertQueuedCount(1);
+        } catch (ValidationException $exception) {
+            $this->assertFalse($allowed);
+            $this->assertSame('Solo puedes iniciar el arriendo dentro de su período solicitado.', $exception->errors()['workflow'][0]);
+            $this->assertDatabaseHas('rentals', ['id' => $rental->id, 'status' => 'reserved', 'delivered_at' => null]);
+            Mail::assertNothingOutgoing();
+        }
+
+        $this->assertSame($endTime, $rental->fresh()->getRawOriginal('end_time'));
+    }
+
+    public function test_delivery_confirmation_opened_before_the_return_time_is_rejected_after_it(): void
+    {
+        $user = User::factory()->create();
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-01',
+            'start_time' => '13:00', 'end_time' => '14:00', 'status' => 'reserved', 'created_by_user_id' => $user->id]);
+        $this->travelTo(Carbon::parse('2026-10-01 13:59', config('app.business_timezone')));
+        Mail::fake();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+        $page = Livewire::test(ListRentals::class)->mountAction(TestAction::make('start')->table($rental));
+
+        $this->travelTo(Carbon::parse('2026-10-01 14:01', config('app.business_timezone')));
+        $page->callMountedAction()
+            ->assertNotified(Notification::make()->danger()->title('No se pudo completar la acción')
+                ->body('Solo puedes iniciar el arriendo dentro de su período solicitado.'));
+
+        Livewire::test(ListRentals::class)->assertActionHidden(TestAction::make('start')->table($rental));
+        $this->assertDatabaseHas('rentals', ['id' => $rental->id, 'status' => 'reserved', 'delivered_at' => null]);
+        $this->assertFalse(ActivityLog::query()->where('subject_type', 'Rental')->where('subject_id', $rental->id)->where('action', 'updated')->exists());
+        Mail::assertNothingOutgoing();
+    }
+
     public function test_future_reservations_only_block_overlapping_ranges_including_boundaries(): void
     {
         $request = $this->pendingRequest('2026-11-01', '2026-11-02');
