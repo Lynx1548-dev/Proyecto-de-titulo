@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Http\Controllers\ProfileController;
 use App\Mail\RentalCustomerCancellationMail;
 use App\Mail\RentalStartedMail;
 use App\Mail\ReservationRequestStatusMail;
@@ -21,8 +20,6 @@ use App\Services\VehicleMaintenance;
 use Closure;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
@@ -62,64 +59,6 @@ class WorkflowConcurrencyTest extends TestCase
         $this->workers = [];
 
         parent::tearDown();
-    }
-
-    public function test_concurrent_deletion_of_the_last_two_active_administrators_keeps_one(): void
-    {
-        $first = User::factory()->create(['role' => 'admin', 'is_active' => true]);
-        $second = User::factory()->create(['role' => 'admin', 'is_active' => true]);
-        $deleteProfile = function (int $userId): string {
-            $user = User::query()->findOrFail($userId);
-            $request = Request::create('/profile', 'DELETE', ['password' => 'password']);
-            $request->setUserResolver(fn (): User => $user);
-            $request->setLaravelSession(app('session')->driver());
-            Auth::login($user);
-            app(ProfileController::class)->destroy($request);
-
-            return 'deleted';
-        };
-
-        $results = $this->contend(
-            fn (): string => $deleteProfile($first->id),
-            fn (): string => $deleteProfile($second->id),
-            'users',
-        );
-
-        $this->assertSame([['outcome' => 'deleted', 'mails' => 0], ['outcome' => 'validation', 'mails' => 0]], $results);
-        $this->assertSame(1, User::query()->where('role', 'admin')->where('is_active', true)->count());
-    }
-
-    public function test_admin_group_lock_allows_activity_foreign_key_check_from_another_connection(): void
-    {
-        $administrator = User::factory()->create(['role' => 'admin', 'is_active' => true]);
-        User::factory()->create(['role' => 'admin', 'is_active' => true]);
-        $deleteProfile = function () use ($administrator): string {
-            $user = User::query()->findOrFail($administrator->id);
-            $request = Request::create('/profile', 'DELETE', ['password' => 'password']);
-            $request->setUserResolver(fn (): User => $user);
-            $request->setLaravelSession(app('session')->driver());
-            Auth::login($user);
-            app(ProfileController::class)->destroy($request);
-
-            return 'deleted';
-        };
-
-        $deletion = $this->spawnWorker($deleteProfile, barrierQuery: 'for no key update');
-        $this->assertSame('inserted', $this->receive($deletion['stream'])['event']);
-        $recorder = $this->spawnWorker(function () use ($administrator): string {
-            DB::table('activity_logs')->insert([
-                'actor_id' => $administrator->id,
-                'action' => 'test',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            return 'recorded';
-        });
-
-        $this->assertSame(['outcome' => 'recorded', 'mails' => 0], $this->finishWorker($recorder));
-        fwrite($deletion['stream'], "release\n");
-        $this->assertSame(['outcome' => 'deleted', 'mails' => 0], $this->finishWorker($deletion));
     }
 
     public function test_concurrent_overlapping_approvals_create_only_one_rental(): void

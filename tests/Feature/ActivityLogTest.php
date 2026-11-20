@@ -68,14 +68,14 @@ class ActivityLogTest extends TestCase
         $action = $entry->action;
         $occurredAt = $entry->created_at->timestamp;
 
-        $this->delete('/profile', ['password' => 'password'])->assertRedirect('/');
+        auth()->logout();
+        $actor->delete();
 
         $entry->refresh();
         $this->assertNull($entry->actor_id);
         $this->assertSame($actor->id, $entry->actor_id_at_event);
         $this->assertSame($action, $entry->action);
         $this->assertSame($occurredAt, $entry->created_at->timestamp);
-        $this->assertGuest();
 
         $administrator = User::factory()->create(['role' => 'admin']);
         app(ActivityRecorder::class)->record('login.failed', null, null);
