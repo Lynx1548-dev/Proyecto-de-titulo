@@ -52,7 +52,7 @@ class Rental extends Model
 
         // Unknown historical return times keep the whole-day window.
         return $startDate <= $today && ($endDate > $today || ($startDate === $today && $endDate === $today
-            && ($this->end_time === null || $now->lte($now->copy()->setTimeFromTimeString($this->end_time)))));
+            && ($this->end_time === null || $now->lt($now->copy()->setTimeFromTimeString($this->end_time)))));
     }
 
     public function scopeOverdue(Builder $query): Builder
@@ -61,7 +61,9 @@ class Rental extends Model
         $today = $now->toDateString();
 
         return $query->where(function (Builder $query) use ($now, $today): void {
-            $query->where(fn (Builder $query) => $query->where('status', 'reserved')->whereDate('start_date', '<', $today))
+            $query->where(fn (Builder $query) => $query->where('status', 'reserved')->where(fn (Builder $query) => $query->whereDate('start_date', '<', $today)
+                ->orWhere(fn (Builder $query) => $query->whereDate('end_date', $today)->whereNotNull('end_time')
+                    ->whereTime('end_time', '<=', $now->format('H:i:s')))))
                 ->orWhere(fn (Builder $query) => $query->where('status', 'active')->where(fn (Builder $query) => $query->whereDate('end_date', '<', $today)
                     ->orWhere(fn (Builder $query) => $query->whereDate('end_date', $today)
                         ->whereTime('end_time', '<', $now->format('H:i')))));
@@ -73,7 +75,8 @@ class Rental extends Model
         $now = now(config('app.business_timezone'));
         $today = $now->toDateString();
 
-        return ($this->status === 'reserved' && $this->start_date->toDateString() < $today)
+        return ($this->status === 'reserved' && ($this->start_date->toDateString() < $today || ($this->end_time !== null
+                && $this->end_date->toDateString() === $today && $now->gte($now->copy()->setTimeFromTimeString($this->end_time)))))
             || ($this->status === 'active' && ($this->end_time === null
                 ? $this->end_date->toDateString() < $today
                 : $this->end_date->toDateString().' '.substr($this->end_time, 0, 5) < $now->format('Y-m-d H:i')));

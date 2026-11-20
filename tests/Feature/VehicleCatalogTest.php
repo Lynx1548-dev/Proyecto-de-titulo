@@ -1293,6 +1293,45 @@ class VehicleCatalogTest extends TestCase
         Mail::assertQueued(RentalCancelledMail::class, 1);
     }
 
+    public function test_same_day_reservation_not_picked_up_becomes_overdue_and_closable_at_the_agreed_return_instant(): void
+    {
+        $user = User::factory()->create();
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-01',
+            'start_time' => '13:00', 'end_time' => '14:00', 'status' => 'reserved', 'created_by_user_id' => $user->id]);
+        $otherPeriodIsAvailable = fn (): bool => Vehicle::query()->whereKey($rental->vehicle_id)->availableBetween('2026-10-05', '2026-10-06')->exists();
+        Mail::fake();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+
+        $this->travelTo(Carbon::parse('2026-10-01 13:59:59', config('app.business_timezone')));
+
+        $this->assertFalse($rental->fresh()->isOverdue());
+        $this->assertFalse(Rental::query()->overdue()->whereKey($rental)->exists());
+        $this->assertTrue($otherPeriodIsAvailable());
+        Livewire::test(ListRentals::class)->assertActionHidden(TestAction::make('closeReservation')->table($rental));
+        try {
+            app(RentalWorkflow::class)->closeReservation($rental);
+            $this->fail('A reservation cannot be closed before its agreed return instant.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('workflow', $exception->errors());
+        }
+
+        foreach (['2026-10-01 14:00:00', '2026-10-01 14:01'] as $instant) {
+            $this->travelTo(Carbon::parse($instant, config('app.business_timezone')));
+
+            $this->assertSame('Atrasado', $rental->fresh()->displayStatus());
+            $this->assertTrue(Rental::query()->overdue()->whereKey($rental)->exists());
+            $this->assertFalse($otherPeriodIsAvailable());
+            Livewire::test(ListRentals::class)->assertActionVisible(TestAction::make('closeReservation')->table($rental));
+        }
+
+        app(RentalWorkflow::class)->closeReservation($rental);
+
+        $this->assertSame('cancelled', $rental->fresh()->status);
+        $this->assertTrue($otherPeriodIsAvailable());
+        Mail::assertQueued(RentalCancelledMail::class, 1);
+    }
+
     public function test_reservation_cannot_be_cancelled_before_its_pickup_day(): void
     {
         $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'reserved']);
@@ -1483,10 +1522,10 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame('active', $rental->fresh()->status);
     }
 
-    #[TestWith(['14:00:00', '14:00:00', true])]
-    #[TestWith(['14:00:00', '14:00:01', false])]
+    #[TestWith(['14:00:00', '13:59:59', true])]
+    #[TestWith(['14:00:00', '14:00:00', false])]
     #[TestWith([null, '23:59:59', true])]
-    public function test_same_day_delivery_is_allowed_until_the_agreed_return_instant(?string $endTime, string $attemptedAt, bool $allowed): void
+    public function test_same_day_delivery_is_allowed_only_before_the_agreed_return_instant(?string $endTime, string $attemptedAt, bool $allowed): void
     {
         $user = User::factory()->create();
         $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-01',
