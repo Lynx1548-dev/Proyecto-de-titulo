@@ -1,0 +1,15 @@
+{
+    "Pagination Navigation": "Navegación de páginas",
+    "Showing": "Mostrando",
+    "to": "a",
+    "of": "de",
+    "results": "resultados",
+    "Go to page :page": "Ir a la página :page",
+    "Unauthorized": "No autorizado",
+    "Forbidden": "Acceso denegado",
+    "Not Found": "Página no encontrada",
+    "Page Expired": "La página expiró",
+    "Too Many Requests": "Demasiados intentos. Espera un minuto.",
+    "Server Error": "Error del servidor",
+    "Service Unavailable": "Servicio no disponible"
+}
