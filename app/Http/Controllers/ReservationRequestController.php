@@ -15,6 +15,7 @@ use Filament\Notifications\Notification;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
@@ -23,6 +24,9 @@ use Illuminate\Support\Facades\Validator;
 
 class ReservationRequestController extends Controller
 {
+    /** Catalog filters signed into each request link, along with its page, so every tab returns to the results it came from. */
+    public const RESULTS_FILTERS = ['transmission', 'category', 'min_price', 'max_price'];
+
     /** Shared by the form and its submission: an altered link is rejected, while an authentic expired one returns to the catalog with its period. */
     public static function selectedPeriod(Request $request): array
     {
@@ -31,7 +35,7 @@ class ReservationRequestController extends Controller
         $period = RentalPeriod::validate($request->query());
 
         if (! URL::signatureHasNotExpired($request)) {
-            throw new HttpResponseException(redirect()->route('home', $period)
+            throw new HttpResponseException(redirect()->to(self::catalogUrl($request, $period))
                 ->with('notice', 'El enlace para solicitar el vehículo venció. Elige nuevamente un vehículo del catálogo.'));
         }
 
@@ -44,7 +48,7 @@ class ReservationRequestController extends Controller
 
         // Checked before contact validation so a lost vehicle never bounces back to its now-unavailable form.
         if (! self::isAvailable($vehicle, $period)) {
-            return self::backToCatalog($period);
+            return self::backToCatalog($request, $period);
         }
 
         $nameRules = ['required', 'string', 'max:150', "regex:/^[\\pL\\pM .'’-]+$/u"];
@@ -121,10 +125,10 @@ class ReservationRequestController extends Controller
         });
 
         if (! $isAvailable) {
-            return self::backToCatalog($period);
+            return self::backToCatalog($request, $period);
         }
 
-        return redirect()->route('home', $period)->with('success', 'Solicitud recibida. Nuestro equipo la revisará y se pondrá en contacto contigo.');
+        return redirect()->to(self::catalogUrl($request, $period))->with('success', 'Solicitud recibida. Nuestro equipo la revisará y se pondrá en contacto contigo.');
     }
 
     /** @param  array{start_date: string, end_date: string, start_time: string, end_time: string}  $period */
@@ -134,9 +138,19 @@ class ReservationRequestController extends Controller
     }
 
     /** @param  array{start_date: string, end_date: string, start_time: string, end_time: string}  $period */
-    public static function backToCatalog(array $period): RedirectResponse
+    public static function backToCatalog(Request $request, array $period): RedirectResponse
     {
-        return redirect()->route('home', $period)->with('notice', 'Este vehículo ya no está disponible en las fechas seleccionadas. Elige otro vehículo del catálogo.');
+        return redirect()->to(self::catalogUrl($request, $period))->with('notice', 'Este vehículo ya no está disponible en las fechas seleccionadas. Elige otro vehículo del catálogo.');
+    }
+
+    /**
+     * The results page a signed request link came from; call it only after the signature was checked.
+     *
+     * @param  array{start_date: string, end_date: string, start_time: string, end_time: string}  $period
+     */
+    public static function catalogUrl(Request $request, array $period): string
+    {
+        return route('vehicles', $period + Arr::only($request->query(), [...self::RESULTS_FILTERS, 'page']));
     }
 
     /** An expired period would fail again on the previous page, so the client restarts from a clean catalog. */

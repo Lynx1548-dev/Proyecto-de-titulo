@@ -6,6 +6,7 @@ use App\Models\Vehicle;
 use App\Services\RentalPeriod;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -16,14 +17,45 @@ use Inertia\Response;
 
 class VehicleCatalogController extends Controller
 {
-    public function index(Request $request): Response
+    /** Searches bookmarked before the results moved to /vehiculos open there, unless the catalog just rejected them back here. */
+    public function home(Request $request): Response|RedirectResponse
+    {
+        if ($request->filled(['start_date', 'end_date']) && ! $request->session()->has('errors')) {
+            return redirect()->route('vehicles', $request->query() + ['bookmark' => 1]);
+        }
+
+        $request->session()->forget('catalog.period');
+        $calendar = $this->businessCalendar();
+        $period = ['start_date', 'end_date', 'start_time', 'end_time'];
+        // The search form only shows period errors, so a rejected filter from an old bookmark is explained in a notice.
+        $filterErrors = Arr::except($request->session()->get('errors')?->getMessages() ?? [], $period);
+        if ($filterErrors) {
+            $request->session()->now('notice', 'Tu búsqueda guardada tenía un filtro no válido: '.Arr::first($filterErrors)[0].' Busca de nuevo para ver los vehículos disponibles.');
+        }
+
+        return Inertia::render('Home', [
+            'filters' => array_merge(
+                ['pickup_location' => 'Limache', 'start_date' => $calendar['earliestPickup'], 'end_date' => $calendar['earliestPickup'], 'start_time' => '', 'end_time' => ''],
+                // Malformed UTF-8 can't be JSON-encoded into the page props, so it falls back to the defaults beside its error.
+                array_filter(Arr::only($request->query(), $period), fn (mixed $value): bool => is_string($value) && mb_check_encoding($value, 'UTF-8')),
+            ),
+            ...$calendar,
+        ]);
+    }
+
+    public function index(Request $request): Response|RedirectResponse
     {
         ReservationRequestController::abortIfPeriodExpired($request);
-        $today = now(config('app.business_timezone'))->toDateString();
+        // A redirected bookmark keeps the referrer of the page that linked it, so its errors are sent back to the home form instead.
+        if ($request->boolean('bookmark')) {
+            $request->headers->set('referer', route('home', Arr::except($request->query(), 'bookmark')));
+        }
+        $calendar = $this->businessCalendar();
+        $today = $calendar['today'];
         $startDateInput = $request->input('start_date');
         $endDateMinimum = validator(['start_date' => $startDateInput], ['start_date' => 'date_format:Y-m-d'])->passes() ? $startDateInput : $today;
         $filters = array_merge([
-            'pickup_location' => 'Limache', 'start_date' => $today, 'end_date' => $today, 'start_time' => '', 'end_time' => '',
+            'pickup_location' => 'Limache', 'start_date' => $calendar['earliestPickup'], 'end_date' => $calendar['earliestPickup'], 'start_time' => '', 'end_time' => '',
             'transmission' => '', 'category' => '', 'min_price' => '', 'max_price' => '',
         ], $request->validate([
             'pickup_location' => ['nullable', Rule::in(['Limache'])],
@@ -46,7 +78,7 @@ class VehicleCatalogController extends Controller
             'max_price.min' => 'El precio máximo no puede ser negativo.',
             'max_price.gte' => 'El precio máximo debe ser igual o superior al precio mínimo.',
         ]));
-        $filters['start_date'] = $filters['start_date'] ?: $today;
+        $filters['start_date'] = $filters['start_date'] ?: $calendar['earliestPickup'];
         $filters['end_date'] = $filters['end_date'] ?: $filters['start_date'];
         $filters['pickup_location'] = $filters['pickup_location'] ?: 'Limache';
         $hasSearched = $request->filled('start_date') && $request->filled('end_date');
@@ -64,16 +96,23 @@ class VehicleCatalogController extends Controller
             ->when(filled($filters['min_price']), fn ($query) => $query->where('daily_rate', '>=', $filters['min_price']))
             ->when(filled($filters['max_price']), fn ($query) => $query->where('daily_rate', '<=', $filters['max_price']))
             ->orderByDesc('id')->paginate(9)->appends($filters);
+        // Results can shrink while a request link is open, leaving its page empty; the reflash keeps the notice that sent the user back.
+        if ($hasSearched && $vehicles->currentPage() > $vehicles->lastPage()) {
+            $request->session()->reflash();
+
+            return redirect()->to($vehicles->url($vehicles->lastPage()));
+        }
+        $resultsQuery = array_filter(Arr::only($filters, ReservationRequestController::RESULTS_FILTERS), 'filled') + ['page' => $vehicles->currentPage()];
         $vehicles->through(fn (Vehicle $vehicle): array => $this->serializeVehicle($vehicle) + [
             'request_url' => URL::temporarySignedRoute('rental.request', now()->addHours(2), [
                 'vehicle' => $vehicle->id, 'start_date' => $filters['start_date'], 'end_date' => $filters['end_date'],
                 'start_time' => $filters['start_time'], 'end_time' => $filters['end_time'],
-            ]),
+            ] + $resultsQuery),
         ]);
 
-        return Inertia::render('Home', [
+        return Inertia::render('Vehicles', [
             'vehicles' => $vehicles,
-            'filters' => $filters, 'today' => $today,
+            'filters' => $filters, ...$calendar,
             'hasSearched' => $hasSearched,
             'filterOptions' => [
                 'transmissions' => DB::table('vehicle_versions')->join('vehicles', 'vehicles.vehicle_version_id', '=', 'vehicle_versions.id')
@@ -93,7 +132,7 @@ class VehicleCatalogController extends Controller
             $period = $request->session()->get('catalog.period');
 
             if (! $period || $period['start_date'] < now(config('app.business_timezone'))->toDateString()) {
-                return redirect()->route('home')->with('notice', 'Selecciona las fechas en el catálogo antes de solicitar un vehículo.');
+                return redirect()->route('home')->with('notice', 'Elige las fechas y horas de retiro y devolución antes de solicitar un vehículo.');
             }
 
             return redirect()->to(URL::temporarySignedRoute('rental.request', now()->addHours(2), [
@@ -104,16 +143,32 @@ class VehicleCatalogController extends Controller
         $period = ReservationRequestController::selectedPeriod($request);
 
         if (! ReservationRequestController::isAvailable($vehicle, $period)) {
-            return ReservationRequestController::backToCatalog($period);
+            return ReservationRequestController::backToCatalog($request, $period);
         }
 
         $vehicle->load(['vehicleVersion.vehicleModel.brand', 'vehicleVersion.vehicleModel.vehicleCategory']);
 
         return Inertia::render('RequestRental', [
             'id' => $vehicle->id, 'vehicle' => $this->serializeVehicle($vehicle), 'period' => $period,
-            'submitUrl' => $request->fullUrl(),
+            'submitUrl' => $request->fullUrl(), 'resultsUrl' => ReservationRequestController::catalogUrl($request, $period),
             'days' => max(1, (int) Carbon::parse($period['start_date'])->diffInDays(Carbon::parse($period['end_date']))),
         ]);
+    }
+
+    /**
+     * Today, the first date with a pickup slot left and the current time, all in the business timezone.
+     *
+     * @return array{today: string, earliestPickup: string, businessTime: string}
+     */
+    private function businessCalendar(): array
+    {
+        $now = now(config('app.business_timezone'));
+
+        return [
+            'today' => $now->toDateString(),
+            'earliestPickup' => RentalPeriod::nextPickupDate($now) ?? $now->toDateString(),
+            'businessTime' => $now->format('H:i'),
+        ];
     }
 
     private function serializeVehicle(Vehicle $vehicle): array

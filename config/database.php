@@ -19,6 +19,11 @@ return [
 
     'default' => env('DB_CONNECTION', 'pgsql'),
 
+    'backups' => [
+        'path' => env('BACKUP_PATH'),
+        'pg_bin' => env('BACKUP_PG_BIN'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Database Connections
@@ -97,6 +102,20 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+        ],
+
+        'backup_restore' => [
+            'driver' => 'pgsql',
+            'host' => env('RESTORE_DB_HOST'),
+            'port' => env('RESTORE_DB_PORT', '5432'),
+            'database' => env('RESTORE_DB_DATABASE'),
+            'username' => env('RESTORE_DB_USERNAME'),
+            'password' => env('RESTORE_DB_PASSWORD', ''),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => env('RESTORE_DB_SSLMODE', 'prefer'),
         ],
 
         'sqlsrv' => [

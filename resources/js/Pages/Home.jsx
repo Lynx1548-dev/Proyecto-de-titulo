@@ -1,25 +1,32 @@
-import FilterCard from "../Components/FilterCard";
-import Navbar from "../Components/Navbar";
-import FleetCatalog from "../Components/FleetCatalog";
-import { Head, usePage } from '@inertiajs/react';
-function Home({ vehicles = [], filters, filterOptions, today, hasSearched }) {
-  const { flash, errors } = usePage().props;
+import { Head, Link, usePage } from '@inertiajs/react';
+import Navbar from '../Components/Navbar';
+import PeriodSearch from '../Components/PeriodSearch';
+import FlashMessages from '../Components/FlashMessages';
+
+function Home({ filters, today, earliestPickup, businessTime }) {
+  const { errors } = usePage().props;
   return (
     <>
-      <Head title="Catálogo de vehículos" />
+      <Head title="Arriendo de vehículos en Limache" />
       <Navbar />
-      <main className="p-10">
-        <h1 className="text-4xl font-bold mb-8">
-          Un vehículo a su comodidad.
-        </h1>
-
-        {flash?.success && <div role="status" className="mb-6 rounded-xl border border-green-200 bg-green-50 p-4 text-green-800">{flash.success}</div>}
-        {flash?.notice && <div role="status" className="mb-6 rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-800">{flash.notice}</div>}
-
-        <FilterCard filters={filters} options={filterOptions} today={today} initialErrors={errors} />
-        {hasSearched ? <FleetCatalog vehicles={vehicles} /> : <p className="mt-10 text-center text-gray-600">Selecciona las fechas y pulsa «Buscar vehículos» para ver el catálogo.</p>}
+      <main className="min-h-screen bg-slate-50 pb-16">
+        <div className="bg-blue-700 px-4 pb-28 pt-10 text-white sm:px-6 sm:pt-14">
+          <div className="mx-auto max-w-6xl">
+            <h1 className="max-w-3xl text-3xl font-bold tracking-tight sm:text-5xl">Arriendo de vehículos en Limache</h1>
+            <p className="mt-3 max-w-2xl text-lg text-blue-50">
+              Indica cuándo retiras y devuelves el vehículo. Te mostramos solo los que están disponibles en esas fechas.
+            </p>
+          </div>
+        </div>
+        <div className="mx-auto -mt-20 max-w-6xl px-4 sm:px-6">
+          <FlashMessages />
+          <h2 className="sr-only">Buscar vehículos</h2>
+          <PeriodSearch filters={filters} today={today} earliestPickup={earliestPickup} businessTime={businessTime} initialErrors={errors} />
+          <p className="mt-6 text-slate-700">
+            ¿Dudas sobre horarios o sobre qué pasa después de enviar una solicitud? Revisa la <Link href="/ayuda" className="font-semibold text-blue-800 underline underline-offset-4">Ayuda</Link>.
+          </p>
+        </div>
       </main>
-      
     </>
   );
 }

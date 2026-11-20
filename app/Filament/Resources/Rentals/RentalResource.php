@@ -10,6 +10,7 @@ use App\Services\RentalWorkflow;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
+use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -58,7 +59,10 @@ class RentalResource extends Resource
             Action::make('start')->label('Registrar entrega')->color('success')->requiresConfirmation()
                 ->modalHeading('Registrar entrega del vehículo')
                 ->modalDescription('Confirma que el vehículo fue entregado al cliente. El arriendo pasará a activo y se enviará una confirmación.')
-                ->visible(fn (Rental $record) => $record->canStartToday())
+                // An already open confirmation must reach the workflow so a late submit shows its rejection.
+                ->visible(fn (Rental $record, ListRecords $livewire): bool => $record->canStartToday()
+                    || collect($livewire->mountedActions)->contains(fn (array $mounted): bool => $mounted['name'] === 'start'
+                        && (string) ($mounted['context']['recordKey'] ?? '') === (string) $record->getKey()))
                 ->action(fn (Rental $record) => ReservationRequestResource::runWorkflow(fn () => app(RentalWorkflow::class)->start($record), 'Entrega registrada y arriendo iniciado')),
             Action::make('complete')->label('Finalizar arriendo')->requiresConfirmation()
                 ->modalDescription('Confirma que el vehículo fue devuelto. El arriendo pasará al historial.')

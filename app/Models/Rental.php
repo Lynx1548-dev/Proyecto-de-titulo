@@ -45,29 +45,38 @@ class Rental extends Model
             return false;
         }
 
-        $today = now(config('app.business_timezone'))->toDateString();
+        $now = now(config('app.business_timezone'));
+        $today = $now->toDateString();
         $startDate = $this->start_date->toDateString();
         $endDate = $this->end_date->toDateString();
 
-        return $startDate <= $today && ($endDate > $today || ($startDate === $today && $endDate === $today));
+        // Unknown historical return times keep the whole-day window.
+        return $startDate <= $today && ($endDate > $today || ($startDate === $today && $endDate === $today
+            && ($this->end_time === null || $now->lte($now->copy()->setTimeFromTimeString($this->end_time)))));
     }
 
     public function scopeOverdue(Builder $query): Builder
     {
-        $today = now(config('app.business_timezone'))->toDateString();
+        $now = now(config('app.business_timezone'));
+        $today = $now->toDateString();
 
-        return $query->where(function (Builder $query) use ($today): void {
+        return $query->where(function (Builder $query) use ($now, $today): void {
             $query->where(fn (Builder $query) => $query->where('status', 'reserved')->whereDate('start_date', '<', $today))
-                ->orWhere(fn (Builder $query) => $query->where('status', 'active')->whereDate('end_date', '<', $today));
+                ->orWhere(fn (Builder $query) => $query->where('status', 'active')->where(fn (Builder $query) => $query->whereDate('end_date', '<', $today)
+                    ->orWhere(fn (Builder $query) => $query->whereDate('end_date', $today)
+                        ->whereTime('end_time', '<', $now->format('H:i')))));
         });
     }
 
     public function isOverdue(): bool
     {
-        $today = now(config('app.business_timezone'))->toDateString();
+        $now = now(config('app.business_timezone'));
+        $today = $now->toDateString();
 
         return ($this->status === 'reserved' && $this->start_date->toDateString() < $today)
-            || ($this->status === 'active' && $this->end_date->toDateString() < $today);
+            || ($this->status === 'active' && ($this->end_time === null
+                ? $this->end_date->toDateString() < $today
+                : $this->end_date->toDateString().' '.substr($this->end_time, 0, 5) < $now->format('Y-m-d H:i')));
     }
 
     public function displayStatus(): string

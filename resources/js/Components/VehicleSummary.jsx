@@ -1,149 +1,52 @@
-import {
-  Fuel,
-  Users,
-  Calendar,
-  Settings2,
-} from "lucide-react";
+import { Fuel, Users, Calendar, Settings2 } from "lucide-react";
+import { formatClp } from "./CarCard";
 
-
-function VehicleSummary({
-  marca,
-  modelo,
-  tipo,
-  anio,
-  combustible,
-  transmision,
-  pasajeros,
-  precio,
-  imagen,
-  dias,
-  total
-}) {
+function VehicleSummary({ marca, modelo, tipo, anio, combustible, transmision, pasajeros, precio, imagen, dias, total }) {
+  const features = [
+    { icon: Settings2, label: transmision },
+    { icon: Fuel, label: combustible },
+    { icon: Users, label: `${pasajeros} pasajeros` },
+    { icon: Calendar, label: `Año ${anio}` },
+  ];
 
   return (
-    <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
-
-      {/* Imagen del vehículo */}
-      {imagen ? <img
-        src={imagen}
-        alt={`${marca} ${modelo}`}
-        className="w-full h-64 object-cover"
-      /> : <div className="w-full h-64 bg-gray-100 flex items-center justify-center text-gray-600">Sin fotografía</div>}
-
+    <section aria-labelledby="vehicle-summary-title" className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      {imagen ? (
+        <img src={imagen} alt={`${marca} ${modelo}`} width="640" height="400" className="aspect-[8/5] w-full object-cover" />
+      ) : (
+        <div className="flex aspect-[8/5] w-full items-center justify-center bg-slate-100 text-slate-700">Sin fotografía</div>
+      )}
 
       <div className="p-6">
+        <p className="text-sm font-medium text-slate-700">{marca} · {tipo}</p>
+        <h2 id="vehicle-summary-title" className="text-3xl font-bold tracking-tight text-slate-900">{modelo}</h2>
 
-        {/* Nombre */}
-        <h2 className="text-3xl font-bold">
-          {marca} {modelo}
-        </h2>
+        <ul className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm text-slate-700">
+          {features.map(({ icon: Icon, label }) => (
+            <li key={label} className="flex items-center gap-2">
+              <Icon size={16} className="shrink-0 text-blue-700" aria-hidden="true" />
+              <span>{label}</span>
+            </li>
+          ))}
+        </ul>
 
-
-        <p className="text-gray-500 mt-1">
-          {tipo}
-        </p>
-
-
-        {/* Características */}
-        <div className="mt-6 space-y-3">
-
-
-          <div className="flex items-center gap-3">
-            <Settings2
-              size={20}
-              className="text-blue-600"
-            />
-
-            <span>
-              {transmision}
-            </span>
+        <dl className="mt-6 space-y-3 border-t border-slate-200 pt-5">
+          <div className="flex items-baseline justify-between gap-4">
+            <dt className="text-slate-700">Tarifa diaria</dt>
+            <dd className="font-semibold text-slate-900">{formatClp(precio)} CLP</dd>
           </div>
-
-
-
-          <div className="flex items-center gap-3">
-            <Fuel
-              size={20}
-              className="text-blue-600"
-            />
-
-            <span>
-              {combustible}
-            </span>
+          <div className="flex items-baseline justify-between gap-4">
+            <dt className="text-slate-700">Días de arriendo</dt>
+            <dd className="font-semibold text-slate-900">{dias || 0}</dd>
           </div>
-
-
-
-          <div className="flex items-center gap-3">
-            <Users
-              size={20}
-              className="text-blue-600"
-            />
-
-            <span>
-              {pasajeros} pasajeros
-            </span>
+          <div className="border-t border-slate-200 pt-3">
+            <dt className="text-slate-700">Total estimado ({dias || 0} {dias === 1 ? "día" : "días"} × tarifa diaria)</dt>
+            <dd className="text-3xl font-bold text-blue-800">{formatClp(total)} CLP</dd>
           </div>
-
-
-
-          <div className="flex items-center gap-3">
-            <Calendar
-              size={20}
-              className="text-blue-600"
-            />
-
-            <span>
-              Año {anio}
-            </span>
-          </div>
-
-
-        </div>
-
-
-        {/* Precio */}
-        <div className="mt-8 border-t pt-5">
-
-          <p className="text-gray-500">
-            Precio diario
-          </p>
-
-          <p className="text-3xl font-bold text-blue-600">
-            ${precio.toLocaleString("es-CL")}
-          </p>
-
-        </div>
-
-        <div className="mt-6 border-t pt-5">
-
-            <div className="flex justify-between">
-                <span>Días de arriendo</span>
-                <span className="font-semibold">
-                    {dias || 0}
-                </span>
-            </div>
-
-        </div>
-
-        <div className="mt-8 border-t pt-5">
-
-          <p className="text-gray-500">
-            Total Estimado
-          </p>
-
-          <p className="text-3xl font-bold text-blue-600">
-            ${total.toLocaleString("es-CL")}
-          </p>
-
-        </div>
-
-
+        </dl>
       </div>
-
-    </div>
+    </section>
   );
 }
-
 
 export default VehicleSummary;

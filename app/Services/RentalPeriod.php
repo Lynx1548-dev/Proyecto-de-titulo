@@ -14,6 +14,24 @@ class RentalPeriod
         2028 => ['01-01', '04-14', '04-15', '05-01', '05-21', '06-20', '06-26', '07-09', '07-16', '08-15', '09-18', '09-19', '10-09', '10-27', '10-29', '11-01', '12-08', '12-25'],
     ];
 
+    /** First date from `$now` that still has a pickup slot, or null once the holiday calendar runs out. */
+    public static function nextPickupDate(Carbon $now): ?string
+    {
+        $date = $now->copy();
+
+        while (isset(self::HOLIDAYS[$date->year])) {
+            if (! $date->isSunday()
+                && ! in_array($date->format('m-d'), self::HOLIDAYS[$date->year], true)
+                && $date->format('H:i') < self::closingTime($date)) {
+                return $date->toDateString();
+            }
+
+            $date->addDay()->startOfDay();
+        }
+
+        return null;
+    }
+
     /** @return array{start_date: string, end_date: string, start_time: string, end_time: string} */
     public static function validate(array $data): array
     {
@@ -56,12 +74,16 @@ class RentalPeriod
             throw ValidationException::withMessages([$field => 'No se permiten retiros los domingos.']);
         }
         $opening = $date->isSunday() ? '08:00' : '09:00';
-        $closing = $date->isSunday() ? '21:00' : ($date->isSaturday() ? '14:00' : '18:00');
-        if ($date->format('H:i') < $opening || $date->format('H:i') > $closing) {
+        if ($date->format('H:i') < $opening || $date->format('H:i') > self::closingTime($date)) {
             throw ValidationException::withMessages([$field => 'La hora seleccionada está fuera del horario permitido.']);
         }
         if (! in_array($date->minute, [0, 30], true)) {
             throw ValidationException::withMessages([$field => 'Selecciona una hora en intervalos de 30 minutos.']);
         }
+    }
+
+    private static function closingTime(Carbon $date): string
+    {
+        return $date->isSunday() ? '21:00' : ($date->isSaturday() ? '14:00' : '18:00');
     }
 }
