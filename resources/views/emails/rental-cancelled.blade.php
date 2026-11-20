@@ -1,7 +1,7 @@
 <x-mail::message>
 # Reserva cancelada
 
-Hola {{ $rental->customer->first_name }},
+Hola {!! $greetingName !!},
 
 Tu reserva fue cancelada porque el vehículo no se retiró dentro del período solicitado.
 

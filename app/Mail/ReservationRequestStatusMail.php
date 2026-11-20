@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Mail\Concerns\EscapesMarkdown;
 use App\Models\ReservationRequest;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -13,7 +14,7 @@ use InvalidArgumentException;
 
 class ReservationRequestStatusMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use EscapesMarkdown, Queueable, SerializesModels;
 
     public const RECEIVED = 'received';
 
@@ -55,9 +56,8 @@ class ReservationRequestStatusMail extends Mailable implements ShouldQueue
                 'heading' => $heading,
                 'message' => $message,
                 'request' => $this->reservationRequest,
-                // Entities are never Markdown syntax, and the plain-text part decodes them back.
-                'greetingName' => preg_replace_callback('/[!-\/:-@\[-`{-~\t\r\n]/', fn (array $match): string => '&#'.ord($match[0]).';', $this->reservationRequest->contact_first_name),
-                'rejectionReason' => $this->event === self::REJECTED ? $this->reservationRequest->rejection_reason : null,
+                'greetingName' => self::escapeMarkdown($this->reservationRequest->contact_first_name),
+                'rejectionReason' => $this->event === self::REJECTED ? self::escapeMarkdown($this->reservationRequest->rejection_reason) : null,
             ],
         );
     }

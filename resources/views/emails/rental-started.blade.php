@@ -1,7 +1,7 @@
 <x-mail::message>
 # Entrega del vehículo registrada
 
-Hola {{ $rental->customer->first_name }},
+Hola {!! $greetingName !!},
 
 El personal registró la entrega del vehículo y el inicio de tu arriendo.
 
