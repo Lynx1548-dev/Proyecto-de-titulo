@@ -416,6 +416,42 @@ class VehicleCatalogTest extends TestCase
         $mail->assertSeeInText('Hola [pago](https://evil.example/pago) <b>x</b> *y* &copy;');
     }
 
+    public function test_rejection_reasons_with_link_syntax_render_as_literal_text_in_the_email(): void
+    {
+        $request = $this->pendingRequest();
+        app(RentalWorkflow::class)->reject($request, User::factory()->create()->id, '[pago](https://evil.example/pago) <b>x</b> *y*');
+        $mail = new ReservationRequestStatusMail($request->fresh(), ReservationRequestStatusMail::REJECTED);
+
+        $mail->assertSeeInHtml('[pago](https://evil.example/pago) &lt;b&gt;x&lt;/b&gt; *y*', false);
+        $mail->assertDontSeeInHtml('href="https://evil.example', false);
+        $mail->assertSeeInText('[pago](https://evil.example/pago) <b>x</b> *y*');
+    }
+
+    #[TestWith([RentalStartedMail::class])]
+    #[TestWith([RentalCancelledMail::class])]
+    #[TestWith([RentalCustomerCancellationMail::class])]
+    public function test_customer_names_with_link_syntax_render_as_literal_text_in_rental_emails(string $mailClass): void
+    {
+        $customer = Customer::create(['rut' => '111111111', 'first_name' => '[pago](https://evil.example/pago) <b>x</b> *y*', 'last_name' => 'Rojas', 'email' => 'camila@example.com']);
+        $rental = $this->rental(['customer_id' => $customer->id, 'vehicle_id' => $this->vehicle()->id, 'status' => 'cancelled', 'start_date' => '2026-10-02', 'end_date' => '2026-10-06']);
+        $mail = new $mailClass($rental);
+
+        $mail->assertSeeInHtml('Hola [pago](https://evil.example/pago) &lt;b&gt;x&lt;/b&gt; *y*', false);
+        $mail->assertDontSeeInHtml('href="https://evil.example', false);
+        $mail->assertSeeInText('Hola [pago](https://evil.example/pago) <b>x</b> *y*');
+    }
+
+    public function test_cancellation_reasons_with_link_syntax_render_as_literal_text_in_the_email(): void
+    {
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'status' => 'cancelled', 'start_date' => '2026-10-02', 'end_date' => '2026-10-06',
+            'cancellation_reason' => '[pago](https://evil.example/pago) <b>x</b> *y*']);
+        $mail = new RentalCustomerCancellationMail($rental);
+
+        $mail->assertSeeInHtml('[pago](https://evil.example/pago) &lt;b&gt;x&lt;/b&gt; *y*', false);
+        $mail->assertDontSeeInHtml('href="https://evil.example', false);
+        $mail->assertSeeInText('[pago](https://evil.example/pago) <b>x</b> *y*');
+    }
+
     public function test_new_request_email_and_staff_alert_are_discarded_when_its_transaction_rolls_back(): void
     {
         $vehicle = $this->vehicle();
@@ -811,14 +847,43 @@ class VehicleCatalogTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->create());
         Livewire::test(ListReservationRequests::class)->assertSuccessful()->assertCanSeeTableRecords([$reservation])
-            ->assertSee('Pendiente')->assertSee('13:00:00')->assertSee('18:00:00');
+            ->assertSee('Pendiente')->assertSee('13:00')->assertSee('18:00')->assertDontSee('13:00:00');
         foreach (['abc', '9223372036854775808'] as $malformedId) {
             $this->get('/admin/reservation-requests/'.$malformedId)->assertNotFound();
         }
         $this->get('/admin/reservation-requests/'.$reservation->id)->assertOk();
         Livewire::test(ViewReservationRequest::class, ['record' => $reservation->id])->assertSuccessful()
             ->assertSee('ana@example.com')->assertSee('02/10/2026')->assertSee('Av. República 123, Limache')
-            ->assertSee('Hora de retiro pactada')->assertSee('Hora de devolución pactada')->assertSee('13:00:00')->assertSee('18:00:00');
+            ->assertSee('Hora de retiro pactada')->assertSee('Hora de devolución pactada')->assertSee('13:00')->assertSee('18:00')->assertDontSee('13:00:00');
+    }
+
+    public function test_request_and_rental_lists_find_records_by_a_formatted_rut(): void
+    {
+        $request = $this->pendingRequest(rut: '123456785');
+        $otherRequest = $this->pendingRequest(rut: '111111111');
+        $customer = Customer::create(['rut' => '12.345.678-5', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'ana@example.com']);
+        $rental = $this->rental(['customer_id' => $customer->id, 'vehicle_id' => $this->vehicle()->id, 'status' => 'reserved', 'start_date' => '2026-10-02', 'end_date' => '2026-10-06']);
+        $otherRental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'status' => 'reserved', 'start_date' => '2026-10-02', 'end_date' => '2026-10-06']);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(ListReservationRequests::class)->searchTable('12.345.678-5')
+            ->assertCanSeeTableRecords([$request])->assertCanNotSeeTableRecords([$otherRequest]);
+        Livewire::test(ListRentals::class)->searchTable('12.345.678-5')
+            ->assertCanSeeTableRecords([$rental])->assertCanNotSeeTableRecords([$otherRental]);
+    }
+
+    #[TestWith(['-'])]
+    #[TestWith(['.'])]
+    public function test_request_and_rental_lists_match_nothing_for_a_rut_search_without_digits(string $search): void
+    {
+        $request = $this->pendingRequest(rut: '123456785');
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'status' => 'reserved', 'start_date' => '2026-10-02', 'end_date' => '2026-10-06']);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(ListReservationRequests::class)->searchTable($search)->assertCanNotSeeTableRecords([$request]);
+        Livewire::test(ListRentals::class)->searchTable($search)->assertCanNotSeeTableRecords([$rental]);
     }
 
     public function test_request_dates_display_chilean_time_but_keep_calendar_dates_unchanged(): void
@@ -886,7 +951,7 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame('13:00:00', $rental->fresh()->getRawOriginal('start_time'));
         $this->assertSame('14:00:00', $rental->fresh()->getRawOriginal('end_time'));
         Livewire::test(ListRentals::class)->assertCanSeeTableRecords([$rental])
-            ->assertSee('Hora retiro pactada')->assertSee('Hora devolución pactada')->assertSee('13:00:00')->assertSee('14:00:00');
+            ->assertSee('Hora retiro pactada')->assertSee('Hora devolución pactada')->assertSee('13:00')->assertSee('14:00')->assertDontSee('13:00:00');
         $this->assertSame('approved', $request->fresh()->status);
         $this->assertDatabaseHas('activity_logs', [
             'subject_type' => 'ReservationRequest', 'subject_id' => $request->id, 'action' => 'updated',

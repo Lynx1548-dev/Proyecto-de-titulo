@@ -22,6 +22,6 @@ class ListRentals extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return [Action::make('history')->label('Historial de arriendos finalizados')->url(RentalResource::getUrl('history'))];
+        return [Action::make('history')->label('Historial de arriendos')->url(RentalResource::getUrl('history'))];
     }
 }

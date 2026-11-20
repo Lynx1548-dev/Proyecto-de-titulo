@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Rentals;
 use App\Filament\Resources\Rentals\Pages\ListRentals;
 use App\Filament\Resources\Rentals\Pages\RentalHistory;
 use App\Filament\Resources\ReservationRequests\ReservationRequestResource;
+use App\Models\Customer;
 use App\Models\Rental;
 use App\Services\RentalWorkflow;
 use BackedEnum;
@@ -15,6 +16,7 @@ use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class RentalResource extends Resource
@@ -37,14 +39,19 @@ class RentalResource extends Resource
             TextColumn::make('id')->label('N.º')->sortable(),
             TextColumn::make('customer.first_name')->label('Nombre')->searchable(),
             TextColumn::make('customer.last_name')->label('Apellido')->searchable(),
-            TextColumn::make('customer.rut')->label('RUT')->searchable(),
+            // A term of only separators normalizes to '' and would match every RUT, so it adds no condition.
+            TextColumn::make('customer.rut')->label('RUT')->searchable(query: fn (Builder $query, string $search): Builder => Customer::normalizeRut($search) === '' ? $query
+                : $query->whereHas('customer', fn (Builder $customer): Builder => $customer->whereRaw(
+                    "UPPER(REPLACE(REPLACE(REPLACE(rut, '.', ''), '-', ''), ' ', '')) LIKE ? ESCAPE '!'",
+                    ['%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], Customer::normalizeRut($search)).'%'],
+                ))),
             TextColumn::make('vehicle.vehicleVersion.vehicleModel.brand.name')->label('Marca')->searchable(),
             TextColumn::make('vehicle.vehicleVersion.vehicleModel.name')->label('Modelo')->searchable(),
             TextColumn::make('vehicle.license_plate')->label('Patente')->searchable(),
             TextColumn::make('start_date')->label('Retiro')->date('d/m/Y')->sortable(),
             TextColumn::make('end_date')->label('Devolución')->date('d/m/Y')->sortable(),
-            TextColumn::make('start_time')->label('Hora retiro pactada')->placeholder('Desconocida'),
-            TextColumn::make('end_time')->label('Hora devolución pactada')->placeholder('Desconocida'),
+            TextColumn::make('start_time')->label('Hora retiro pactada')->time('H:i')->placeholder('Desconocida'),
+            TextColumn::make('end_time')->label('Hora devolución pactada')->time('H:i')->placeholder('Desconocida'),
             TextColumn::make('delivered_at')->label('Entrega real')->dateTime('d/m/Y H:i')->timezone(config('app.business_timezone'))->placeholder('—'),
             TextColumn::make('agreed_daily_rate')->label('Tarifa diaria')->money('CLP'),
             TextColumn::make('status')->label('Estado')->badge()->formatStateUsing(fn (Rental $record) => $record->displayStatus())
