@@ -416,6 +416,42 @@ class VehicleCatalogTest extends TestCase
         $mail->assertSeeInText('Hola [pago](https://evil.example/pago) <b>x</b> *y* &copy;');
     }
 
+    public function test_rejection_reasons_with_link_syntax_render_as_literal_text_in_the_email(): void
+    {
+        $request = $this->pendingRequest();
+        app(RentalWorkflow::class)->reject($request, User::factory()->create()->id, '[pago](https://evil.example/pago) <b>x</b> *y*');
+        $mail = new ReservationRequestStatusMail($request->fresh(), ReservationRequestStatusMail::REJECTED);
+
+        $mail->assertSeeInHtml('[pago](https://evil.example/pago) &lt;b&gt;x&lt;/b&gt; *y*', false);
+        $mail->assertDontSeeInHtml('href="https://evil.example', false);
+        $mail->assertSeeInText('[pago](https://evil.example/pago) <b>x</b> *y*');
+    }
+
+    #[TestWith([RentalStartedMail::class])]
+    #[TestWith([RentalCancelledMail::class])]
+    #[TestWith([RentalCustomerCancellationMail::class])]
+    public function test_customer_names_with_link_syntax_render_as_literal_text_in_rental_emails(string $mailClass): void
+    {
+        $customer = Customer::create(['rut' => '111111111', 'first_name' => '[pago](https://evil.example/pago) <b>x</b> *y*', 'last_name' => 'Rojas', 'email' => 'camila@example.com']);
+        $rental = $this->rental(['customer_id' => $customer->id, 'vehicle_id' => $this->vehicle()->id, 'status' => 'cancelled', 'start_date' => '2026-10-02', 'end_date' => '2026-10-06']);
+        $mail = new $mailClass($rental);
+
+        $mail->assertSeeInHtml('Hola [pago](https://evil.example/pago) &lt;b&gt;x&lt;/b&gt; *y*', false);
+        $mail->assertDontSeeInHtml('href="https://evil.example', false);
+        $mail->assertSeeInText('Hola [pago](https://evil.example/pago) <b>x</b> *y*');
+    }
+
+    public function test_cancellation_reasons_with_link_syntax_render_as_literal_text_in_the_email(): void
+    {
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'status' => 'cancelled', 'start_date' => '2026-10-02', 'end_date' => '2026-10-06',
+            'cancellation_reason' => '[pago](https://evil.example/pago) <b>x</b> *y*']);
+        $mail = new RentalCustomerCancellationMail($rental);
+
+        $mail->assertSeeInHtml('[pago](https://evil.example/pago) &lt;b&gt;x&lt;/b&gt; *y*', false);
+        $mail->assertDontSeeInHtml('href="https://evil.example', false);
+        $mail->assertSeeInText('[pago](https://evil.example/pago) <b>x</b> *y*');
+    }
+
     public function test_new_request_email_and_staff_alert_are_discarded_when_its_transaction_rolls_back(): void
     {
         $vehicle = $this->vehicle();
@@ -777,6 +813,32 @@ class VehicleCatalogTest extends TestCase
         $this->assertDatabaseCount('rentals', 0);
     }
 
+    #[TestWith(['deactivated', 'El vehículo está desactivado.'])]
+    #[TestWith(['maintenance', 'El vehículo tiene una mantención en curso o programada dentro del período.'])]
+    #[TestWith(['overdue', 'El vehículo tiene una reserva o arriendo atrasado sin resolver.'])]
+    #[TestWith(['overlap', 'El vehículo tiene otro arriendo que se superpone con este período.'])]
+    public function test_blocked_approval_explains_why_the_vehicle_is_unavailable(string $cause, string $message): void
+    {
+        $request = $this->pendingRequest();
+        match ($cause) {
+            'deactivated' => $request->vehicle->update(['is_active' => false]),
+            'maintenance' => $this->maintenance(['vehicle_id' => $request->vehicle_id, 'status' => 'scheduled', 'due_on' => '2026-10-05']),
+            'overdue' => $this->rental(['vehicle_id' => $request->vehicle_id, 'start_date' => '2026-09-29', 'end_date' => '2026-09-30', 'status' => 'reserved']),
+            'overlap' => $this->rental(['vehicle_id' => $request->vehicle_id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-08', 'status' => 'reserved']),
+        };
+        $rentalCount = Rental::count();
+
+        try {
+            app(RentalWorkflow::class)->approve($request, User::factory()->create()->id);
+            $this->fail('Approval must fail while the vehicle is unavailable.');
+        } catch (ValidationException $exception) {
+            $this->assertSame([$message], $exception->errors()['workflow']);
+        }
+
+        $this->assertSame('pending', $request->fresh()->status);
+        $this->assertSame($rentalCount, Rental::count());
+    }
+
     public function test_requests_can_be_read_in_filament(): void
     {
         $vehicle = $this->vehicle();
@@ -785,14 +847,43 @@ class VehicleCatalogTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->create());
         Livewire::test(ListReservationRequests::class)->assertSuccessful()->assertCanSeeTableRecords([$reservation])
-            ->assertSee('Pendiente')->assertSee('13:00:00')->assertSee('18:00:00');
+            ->assertSee('Pendiente')->assertSee('13:00')->assertSee('18:00')->assertDontSee('13:00:00');
         foreach (['abc', '9223372036854775808'] as $malformedId) {
             $this->get('/admin/reservation-requests/'.$malformedId)->assertNotFound();
         }
         $this->get('/admin/reservation-requests/'.$reservation->id)->assertOk();
         Livewire::test(ViewReservationRequest::class, ['record' => $reservation->id])->assertSuccessful()
             ->assertSee('ana@example.com')->assertSee('02/10/2026')->assertSee('Av. República 123, Limache')
-            ->assertSee('Hora de retiro pactada')->assertSee('Hora de devolución pactada')->assertSee('13:00:00')->assertSee('18:00:00');
+            ->assertSee('Hora de retiro pactada')->assertSee('Hora de devolución pactada')->assertSee('13:00')->assertSee('18:00')->assertDontSee('13:00:00');
+    }
+
+    public function test_request_and_rental_lists_find_records_by_a_formatted_rut(): void
+    {
+        $request = $this->pendingRequest(rut: '123456785');
+        $otherRequest = $this->pendingRequest(rut: '111111111');
+        $customer = Customer::create(['rut' => '12.345.678-5', 'first_name' => 'Ana', 'last_name' => 'Pérez', 'email' => 'ana@example.com']);
+        $rental = $this->rental(['customer_id' => $customer->id, 'vehicle_id' => $this->vehicle()->id, 'status' => 'reserved', 'start_date' => '2026-10-02', 'end_date' => '2026-10-06']);
+        $otherRental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'status' => 'reserved', 'start_date' => '2026-10-02', 'end_date' => '2026-10-06']);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(ListReservationRequests::class)->searchTable('12.345.678-5')
+            ->assertCanSeeTableRecords([$request])->assertCanNotSeeTableRecords([$otherRequest]);
+        Livewire::test(ListRentals::class)->searchTable('12.345.678-5')
+            ->assertCanSeeTableRecords([$rental])->assertCanNotSeeTableRecords([$otherRental]);
+    }
+
+    #[TestWith(['-'])]
+    #[TestWith(['.'])]
+    public function test_request_and_rental_lists_match_nothing_for_a_rut_search_without_digits(string $search): void
+    {
+        $request = $this->pendingRequest(rut: '123456785');
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'status' => 'reserved', 'start_date' => '2026-10-02', 'end_date' => '2026-10-06']);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(ListReservationRequests::class)->searchTable($search)->assertCanNotSeeTableRecords([$request]);
+        Livewire::test(ListRentals::class)->searchTable($search)->assertCanNotSeeTableRecords([$rental]);
     }
 
     public function test_request_dates_display_chilean_time_but_keep_calendar_dates_unchanged(): void
@@ -860,7 +951,7 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame('13:00:00', $rental->fresh()->getRawOriginal('start_time'));
         $this->assertSame('14:00:00', $rental->fresh()->getRawOriginal('end_time'));
         Livewire::test(ListRentals::class)->assertCanSeeTableRecords([$rental])
-            ->assertSee('Hora retiro pactada')->assertSee('Hora devolución pactada')->assertSee('13:00:00')->assertSee('14:00:00');
+            ->assertSee('Hora retiro pactada')->assertSee('Hora devolución pactada')->assertSee('13:00')->assertSee('14:00')->assertDontSee('13:00:00');
         $this->assertSame('approved', $request->fresh()->status);
         $this->assertDatabaseHas('activity_logs', [
             'subject_type' => 'ReservationRequest', 'subject_id' => $request->id, 'action' => 'updated',
@@ -1293,6 +1384,45 @@ class VehicleCatalogTest extends TestCase
         Mail::assertQueued(RentalCancelledMail::class, 1);
     }
 
+    public function test_same_day_reservation_not_picked_up_becomes_overdue_and_closable_at_the_agreed_return_instant(): void
+    {
+        $user = User::factory()->create();
+        $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-01',
+            'start_time' => '13:00', 'end_time' => '14:00', 'status' => 'reserved', 'created_by_user_id' => $user->id]);
+        $otherPeriodIsAvailable = fn (): bool => Vehicle::query()->whereKey($rental->vehicle_id)->availableBetween('2026-10-05', '2026-10-06')->exists();
+        Mail::fake();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+
+        $this->travelTo(Carbon::parse('2026-10-01 13:59:59', config('app.business_timezone')));
+
+        $this->assertFalse($rental->fresh()->isOverdue());
+        $this->assertFalse(Rental::query()->overdue()->whereKey($rental)->exists());
+        $this->assertTrue($otherPeriodIsAvailable());
+        Livewire::test(ListRentals::class)->assertActionHidden(TestAction::make('closeReservation')->table($rental));
+        try {
+            app(RentalWorkflow::class)->closeReservation($rental);
+            $this->fail('A reservation cannot be closed before its agreed return instant.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('workflow', $exception->errors());
+        }
+
+        foreach (['2026-10-01 14:00:00', '2026-10-01 14:01'] as $instant) {
+            $this->travelTo(Carbon::parse($instant, config('app.business_timezone')));
+
+            $this->assertSame('Atrasado', $rental->fresh()->displayStatus());
+            $this->assertTrue(Rental::query()->overdue()->whereKey($rental)->exists());
+            $this->assertFalse($otherPeriodIsAvailable());
+            Livewire::test(ListRentals::class)->assertActionVisible(TestAction::make('closeReservation')->table($rental));
+        }
+
+        app(RentalWorkflow::class)->closeReservation($rental);
+
+        $this->assertSame('cancelled', $rental->fresh()->status);
+        $this->assertTrue($otherPeriodIsAvailable());
+        Mail::assertQueued(RentalCancelledMail::class, 1);
+    }
+
     public function test_reservation_cannot_be_cancelled_before_its_pickup_day(): void
     {
         $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-06', 'status' => 'reserved']);
@@ -1483,10 +1613,10 @@ class VehicleCatalogTest extends TestCase
         $this->assertSame('active', $rental->fresh()->status);
     }
 
-    #[TestWith(['14:00:00', '14:00:00', true])]
-    #[TestWith(['14:00:00', '14:00:01', false])]
+    #[TestWith(['14:00:00', '13:59:59', true])]
+    #[TestWith(['14:00:00', '14:00:00', false])]
     #[TestWith([null, '23:59:59', true])]
-    public function test_same_day_delivery_is_allowed_until_the_agreed_return_instant(?string $endTime, string $attemptedAt, bool $allowed): void
+    public function test_same_day_delivery_is_allowed_only_before_the_agreed_return_instant(?string $endTime, string $attemptedAt, bool $allowed): void
     {
         $user = User::factory()->create();
         $rental = $this->rental(['vehicle_id' => $this->vehicle()->id, 'start_date' => '2026-10-01', 'end_date' => '2026-10-01',

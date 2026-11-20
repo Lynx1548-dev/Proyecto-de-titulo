@@ -5,6 +5,7 @@ namespace App\Filament\Resources\ReservationRequests;
 use App\Filament\Resources\ReservationRequests\Pages\ListReservationRequests;
 use App\Filament\Resources\ReservationRequests\Pages\ReservationRequestHistory;
 use App\Filament\Resources\ReservationRequests\Pages\ViewReservationRequest;
+use App\Models\Customer;
 use App\Models\ReservationRequest;
 use App\Services\RentalWorkflow;
 use BackedEnum;
@@ -20,6 +21,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 
@@ -49,14 +51,16 @@ class ReservationRequestResource extends Resource
             TextColumn::make('id')->label('N.º')->sortable(),
             TextColumn::make('contact_first_name')->label('Nombre')->searchable()->sortable(),
             TextColumn::make('contact_last_name')->label('Apellido')->searchable(),
-            TextColumn::make('contact_rut')->label('RUT')->searchable(),
+            // A term of only separators normalizes to '' and would match every RUT, so it adds no condition.
+            TextColumn::make('contact_rut')->label('RUT')->searchable(query: fn (Builder $query, string $search): Builder => Customer::normalizeRut($search) === '' ? $query
+                : $query->whereRaw("contact_rut LIKE ? ESCAPE '!'", ['%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], Customer::normalizeRut($search)).'%'])),
             TextColumn::make('vehicle.vehicleVersion.vehicleModel.brand.name')->label('Marca')->searchable(),
             TextColumn::make('vehicle.vehicleVersion.vehicleModel.name')->label('Modelo')->searchable(),
             TextColumn::make('vehicle.license_plate')->label('Patente')->searchable(),
             TextColumn::make('start_date')->label('Retiro')->date('d/m/Y')->sortable(),
             TextColumn::make('end_date')->label('Devolución')->date('d/m/Y')->sortable(),
-            TextColumn::make('start_time')->label('Hora retiro pactada')->placeholder('Desconocida'),
-            TextColumn::make('end_time')->label('Hora devolución pactada')->placeholder('Desconocida'),
+            TextColumn::make('start_time')->label('Hora retiro pactada')->time('H:i')->placeholder('Desconocida'),
+            TextColumn::make('end_time')->label('Hora devolución pactada')->time('H:i')->placeholder('Desconocida'),
             TextColumn::make('estimated_amount')->label('Monto estimado')
                 ->state(fn (ReservationRequest $record): float => $record->estimatedAmount())->money('CLP'),
             TextColumn::make('status')->label('Estado')->badge()->formatStateUsing(fn (string $state) => self::STATUSES[$state] ?? $state)
@@ -112,8 +116,8 @@ class ReservationRequestResource extends Resource
                 TextEntry::make('vehicle.license_plate')->label('Patente'),
                 TextEntry::make('start_date')->label('Fecha de retiro')->date('d/m/Y'),
                 TextEntry::make('end_date')->label('Fecha de devolución')->date('d/m/Y'),
-                TextEntry::make('start_time')->label('Hora de retiro pactada')->placeholder('Desconocida'),
-                TextEntry::make('end_time')->label('Hora de devolución pactada')->placeholder('Desconocida'),
+                TextEntry::make('start_time')->label('Hora de retiro pactada')->time('H:i')->placeholder('Desconocida'),
+                TextEntry::make('end_time')->label('Hora de devolución pactada')->time('H:i')->placeholder('Desconocida'),
                 TextEntry::make('estimated_amount')->label('Monto estimado')
                     ->state(fn (ReservationRequest $record): float => $record->estimatedAmount())->money('CLP'),
                 TextEntry::make('status')->label('Estado')->formatStateUsing(fn (string $state) => self::STATUSES[$state] ?? $state),

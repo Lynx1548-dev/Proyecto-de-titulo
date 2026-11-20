@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Mail\Concerns\EscapesMarkdown;
 use App\Models\Rental;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -12,7 +13,7 @@ use Illuminate\Queue\SerializesModels;
 
 class RentalCancelledMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use EscapesMarkdown, Queueable, SerializesModels;
 
     public int $tries = 3;
 
@@ -32,7 +33,7 @@ class RentalCancelledMail extends Mailable implements ShouldQueue
     {
         return new Content(
             markdown: 'emails.rental-cancelled',
-            with: ['rental' => $this->rental],
+            with: ['rental' => $this->rental, 'greetingName' => self::escapeMarkdown($this->rental->customer->first_name)],
         );
     }
 }

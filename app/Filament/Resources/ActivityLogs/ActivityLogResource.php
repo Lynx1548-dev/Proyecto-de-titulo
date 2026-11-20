@@ -93,7 +93,8 @@ class ActivityLogResource extends Resource
     private static function subjects(): array
     {
         return ['User' => 'Personal', 'Vehicle' => 'Vehículo', 'ReservationRequest' => 'Solicitud', 'Rental' => 'Arriendo',
-            'Maintenance' => 'Mantención', 'Customer' => 'Cliente', 'CustomerObservation' => 'Observación'];
+            'Maintenance' => 'Mantención', 'Customer' => 'Cliente', 'CustomerObservation' => 'Observación',
+            'Brand' => 'Marca', 'VehicleCategory' => 'Categoría', 'VehicleModel' => 'Modelo', 'VehicleVersion' => 'Versión'];
     }
 
     public static function getPages(): array

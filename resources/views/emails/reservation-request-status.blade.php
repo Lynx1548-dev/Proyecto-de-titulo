@@ -12,7 +12,7 @@ Hola {!! $greetingName !!},
 </x-mail::panel>
 
 @if ($rejectionReason)
-**Motivo:** {{ $rejectionReason }}
+**Motivo:** {!! $rejectionReason !!}
 @endif
 
 Saludos,<br>

@@ -133,7 +133,7 @@ class VehicleMaintenance
                             'scheduled_pending' => 'Mantención pendiente de inicio',
                             default => 'Próxima mantención',
                         })
-                        ->body("{$maintenance->vehicle->license_plate} — {$maintenance->title}. Fecha programada: {$maintenance->due_on->format('d/m/Y')}.")
+                        ->body("{$maintenance->vehicle->license_plate}: {$maintenance->title}. Fecha programada: {$maintenance->due_on->format('d/m/Y')}.")
                         ->icon(Heroicon::OutlinedWrenchScrewdriver)
                         ->iconColor($alertState === 'in_progress' ? 'info' : 'warning')
                         ->viewData(['maintenance_id' => $maintenance->id, 'alert_state' => $alertState])

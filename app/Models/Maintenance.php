@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -17,6 +18,14 @@ class Maintenance extends Model
     public function vehicle(): BelongsTo
     {
         return $this->belongsTo(Vehicle::class);
+    }
+
+    public function scopeBlocking(Builder $query, string $endDate): Builder
+    {
+        return $query->where(function (Builder $maintenances) use ($endDate): void {
+            $maintenances->where('status', 'in_progress')
+                ->orWhere(fn (Builder $scheduled) => $scheduled->where('status', 'scheduled')->whereDate('due_on', '<=', $endDate));
+        });
     }
 
     public function displayStatus(): string

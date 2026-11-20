@@ -102,6 +102,7 @@ class EditVehicleTest extends TestCase
         $this->assertSame(1, VehicleVersion::query()->count());
         $this->assertSame($existingCategoryId, $existingModel->fresh()->vehicle_category_id);
         $this->assertDatabaseMissing('vehicle_categories', ['name' => 'SUV']);
+        $this->assertSame(1, ActivityLog::query()->where('subject_type', 'VehicleCategory')->count());
     }
 
     public function test_vehicle_creation_reuses_version_created_by_edit_with_unspecified_luggage_capacity(): void
@@ -154,6 +155,9 @@ class EditVehicleTest extends TestCase
             'subject_type' => 'Vehicle', 'subject_id' => $vehicle->id, 'action' => 'created',
             'actor_id' => auth()->id(), 'created_at' => now()->toDateTimeString(),
         ]);
+        foreach (['Brand', 'VehicleCategory', 'VehicleModel', 'VehicleVersion'] as $subjectType) {
+            $this->assertDatabaseHas('activity_logs', ['subject_type' => $subjectType, 'action' => 'created', 'actor_id' => auth()->id()]);
+        }
         $imagePath = $vehicle->image;
         $versionId = $vehicle->vehicle_version_id;
         $editUrl = VehicleResource::getUrl('edit', ['record' => $vehicle->id]);
@@ -634,6 +638,7 @@ class EditVehicleTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertSame(1, Brand::query()->count());
+        $this->assertSame(1, ActivityLog::query()->where('subject_type', 'Brand')->where('action', 'created')->count());
         $this->assertSame('Mercedes-Benz', $brand->fresh()->name);
         $this->assertSame($brand->id, Vehicle::query()->where('license_plate', 'ZXCV12')->firstOrFail()->vehicleVersion->vehicleModel->brand_id);
     }

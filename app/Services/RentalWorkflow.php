@@ -29,7 +29,11 @@ class RentalWorkflow
                 'start_time' => $request->start_time ? substr($request->start_time, 0, 5) : null,
                 'end_time' => $request->end_time ? substr($request->end_time, 0, 5) : null,
             ]);
-            $this->ensure(Vehicle::query()->whereKey($vehicle->id)->availableBetween($request->start_date->toDateString(), $request->end_date->toDateString(), substr($request->start_time, 0, 5))->exists(), 'El vehículo ya no está disponible para ese período.');
+            $startDate = $request->start_date->toDateString();
+            $endDate = $request->end_date->toDateString();
+            if (! Vehicle::query()->whereKey($vehicle->id)->availableBetween($startDate, $endDate, substr($request->start_time, 0, 5))->exists()) {
+                throw ValidationException::withMessages(['workflow' => $this->unavailabilityReason($vehicle, $startDate, $endDate)]);
+            }
             $rut = Customer::normalizeRut($request->contact_rut);
             $customer = Customer::withTrashed()->whereRaw("UPPER(REPLACE(REPLACE(REPLACE(rut, '.', ''), '-', ''), ' ', '')) = ?", [$rut])->first()
                 ?? Customer::firstOrCreate(['rut' => $rut], ['first_name' => $request->contact_first_name, 'last_name' => $request->contact_last_name,
@@ -117,10 +121,24 @@ class RentalWorkflow
     {
         DB::transaction(function () use ($rental) {
             $rental = Rental::query()->whereKey($rental->id)->lockForUpdate()->firstOrFail();
-            $this->ensure($rental->status === 'reserved' && $rental->start_date->toDateString() < now(config('app.business_timezone'))->toDateString(), 'Solo puedes cerrar una reserva que no se retiró a tiempo.');
+            $this->ensure($rental->status === 'reserved' && $rental->isOverdue(), 'Solo puedes cerrar una reserva que no se retiró a tiempo.');
             $rental->update(['status' => 'cancelled']);
             Mail::to($rental->customer->email)->queue(new RentalCancelledMail($rental));
         });
+    }
+
+    /**
+     * Explains why availableBetween() rejected the vehicle; the 2-hour cleanup window after a return falls through to the generic message.
+     */
+    private function unavailabilityReason(Vehicle $vehicle, string $startDate, string $endDate): string
+    {
+        return match (true) {
+            ! $vehicle->is_active => 'El vehículo está desactivado.',
+            $vehicle->maintenances()->blocking($endDate)->exists() => 'El vehículo tiene una mantención en curso o programada dentro del período.',
+            $vehicle->rentals()->whereIn('status', ['reserved', 'active'])->overdue()->exists() => 'El vehículo tiene una reserva o arriendo atrasado sin resolver.',
+            $vehicle->rentals()->whereIn('status', ['reserved', 'active'])->overlappingPeriod($startDate, $endDate)->exists() => 'El vehículo tiene otro arriendo que se superpone con este período.',
+            default => 'El vehículo ya no está disponible para ese período.',
+        };
     }
 
     private function ensure(bool $condition, string $message): void
