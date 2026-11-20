@@ -777,6 +777,32 @@ class VehicleCatalogTest extends TestCase
         $this->assertDatabaseCount('rentals', 0);
     }
 
+    #[TestWith(['deactivated', 'El vehículo está desactivado.'])]
+    #[TestWith(['maintenance', 'El vehículo tiene una mantención en curso o programada dentro del período.'])]
+    #[TestWith(['overdue', 'El vehículo tiene una reserva o arriendo atrasado sin resolver.'])]
+    #[TestWith(['overlap', 'El vehículo tiene otro arriendo que se superpone con este período.'])]
+    public function test_blocked_approval_explains_why_the_vehicle_is_unavailable(string $cause, string $message): void
+    {
+        $request = $this->pendingRequest();
+        match ($cause) {
+            'deactivated' => $request->vehicle->update(['is_active' => false]),
+            'maintenance' => $this->maintenance(['vehicle_id' => $request->vehicle_id, 'status' => 'scheduled', 'due_on' => '2026-10-05']),
+            'overdue' => $this->rental(['vehicle_id' => $request->vehicle_id, 'start_date' => '2026-09-29', 'end_date' => '2026-09-30', 'status' => 'reserved']),
+            'overlap' => $this->rental(['vehicle_id' => $request->vehicle_id, 'start_date' => '2026-10-04', 'end_date' => '2026-10-08', 'status' => 'reserved']),
+        };
+        $rentalCount = Rental::count();
+
+        try {
+            app(RentalWorkflow::class)->approve($request, User::factory()->create()->id);
+            $this->fail('Approval must fail while the vehicle is unavailable.');
+        } catch (ValidationException $exception) {
+            $this->assertSame([$message], $exception->errors()['workflow']);
+        }
+
+        $this->assertSame('pending', $request->fresh()->status);
+        $this->assertSame($rentalCount, Rental::count());
+    }
+
     public function test_requests_can_be_read_in_filament(): void
     {
         $vehicle = $this->vehicle();

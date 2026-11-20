@@ -91,13 +91,7 @@ class Vehicle extends Model
                     });
                 });
             })
-            ->whereDoesntHave('maintenances', function (Builder $maintenances) use ($endDate): void {
-                $maintenances->where('status', 'in_progress')
-                    ->orWhere(function (Builder $maintenances) use ($endDate): void {
-                        $maintenances->where('status', 'scheduled')
-                            ->whereDate('due_on', '<=', $endDate);
-                    });
-            });
+            ->whereDoesntHave('maintenances', fn (Builder $maintenances) => $maintenances->blocking($endDate));
     }
 
     public function scopeWithOperationalStatus(Builder $query): Builder
