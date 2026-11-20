@@ -267,7 +267,9 @@ class VehicleCatalogTest extends TestCase
             ['2026-09-06 04:00:00 UTC', '2026-09-06', false],
         ] as [$instant, $today, $pickupHasPassed]) {
             $this->travelTo(Carbon::parse($instant));
-            $this->get('/')->assertInertia(fn (Assert $page) => $page->where('today', $today)->where('filters.start_date', $today));
+            $monday = Carbon::parse($today)->next(Carbon::MONDAY)->toDateString();
+            $this->get('/')->assertInertia(fn (Assert $page) => $page->where('today', $today)->where('earliestPickup', $monday)
+                ->where('filters.start_date', $monday)->where('filters.end_date', $monday));
             $period = '/vehiculos?start_date='.$today.'&end_date='.$today.'&start_time=09:00&end_time=14:00';
             if ($pickupHasPassed) {
                 $this->get($period)->assertRedirect(route('home'))->assertSessionHas('notice')->assertSessionHasNoErrors();
@@ -277,6 +279,12 @@ class VehicleCatalogTest extends TestCase
             $yesterday = Carbon::parse($today)->subDay()->toDateString();
             $this->get('/vehiculos?start_date='.$yesterday.'&end_date='.$yesterday)->assertRedirect(route('home'))->assertSessionHas('notice')->assertSessionHasNoErrors();
         }
+
+        // After Thursday's closing the default skips the two national holidays and Sunday.
+        $this->travelTo(Carbon::parse('2026-09-17 18:00', config('app.business_timezone')));
+        $this->get('/')->assertInertia(fn (Assert $page) => $page->where('earliestPickup', '2026-09-21')->where('businessTime', '18:00'));
+        $this->travelTo(Carbon::parse('2026-09-17 17:59', config('app.business_timezone')));
+        $this->get('/')->assertInertia(fn (Assert $page) => $page->where('earliestPickup', '2026-09-17'));
     }
 
     public function test_invalid_dates_are_rejected(): void

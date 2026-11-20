@@ -41,6 +41,16 @@ function renderCard(filters, props = {}, component = PeriodSearch) {
 }
 
 describe('PeriodSearch and FilterCard', () => {
+  test('starts at the earliest pickup date and disables pickup times that already passed today', () => {
+    const { container, root } = renderCard({ start_time: '' }, { today: '2026-10-02', earliestPickup: '2026-10-02', businessTime: '13:00' });
+
+    expect(container.querySelector('#pickup-date').min).toBe('2026-10-02');
+    expect(container.querySelector('#pickup-time option[value="13:00"]').disabled).toBe(true);
+    expect(container.querySelector('#pickup-time option[value="13:30"]').disabled).toBe(false);
+    act(() => root.unmount());
+    container.remove();
+  });
+
   test('same-day return disables times up to and including pickup', () => {
     const options = timeOptions({});
 

@@ -25,7 +25,7 @@ class VehicleCatalogController extends Controller
         }
 
         $request->session()->forget('catalog.period');
-        $today = now(config('app.business_timezone'))->toDateString();
+        $calendar = $this->businessCalendar();
         $period = ['start_date', 'end_date', 'start_time', 'end_time'];
         // The search form only shows period errors, so a rejected filter from an old bookmark is explained in a notice.
         $filterErrors = Arr::except($request->session()->get('errors')?->getMessages() ?? [], $period);
@@ -35,11 +35,11 @@ class VehicleCatalogController extends Controller
 
         return Inertia::render('Home', [
             'filters' => array_merge(
-                ['pickup_location' => 'Limache', 'start_date' => $today, 'end_date' => $today, 'start_time' => '', 'end_time' => ''],
+                ['pickup_location' => 'Limache', 'start_date' => $calendar['earliestPickup'], 'end_date' => $calendar['earliestPickup'], 'start_time' => '', 'end_time' => ''],
                 // Malformed UTF-8 can't be JSON-encoded into the page props, so it falls back to the defaults beside its error.
                 array_filter(Arr::only($request->query(), $period), fn (mixed $value): bool => is_string($value) && mb_check_encoding($value, 'UTF-8')),
             ),
-            'today' => $today,
+            ...$calendar,
         ]);
     }
 
@@ -50,11 +50,12 @@ class VehicleCatalogController extends Controller
         if ($request->boolean('bookmark')) {
             $request->headers->set('referer', route('home', Arr::except($request->query(), 'bookmark')));
         }
-        $today = now(config('app.business_timezone'))->toDateString();
+        $calendar = $this->businessCalendar();
+        $today = $calendar['today'];
         $startDateInput = $request->input('start_date');
         $endDateMinimum = validator(['start_date' => $startDateInput], ['start_date' => 'date_format:Y-m-d'])->passes() ? $startDateInput : $today;
         $filters = array_merge([
-            'pickup_location' => 'Limache', 'start_date' => $today, 'end_date' => $today, 'start_time' => '', 'end_time' => '',
+            'pickup_location' => 'Limache', 'start_date' => $calendar['earliestPickup'], 'end_date' => $calendar['earliestPickup'], 'start_time' => '', 'end_time' => '',
             'transmission' => '', 'category' => '', 'min_price' => '', 'max_price' => '',
         ], $request->validate([
             'pickup_location' => ['nullable', Rule::in(['Limache'])],
@@ -77,7 +78,7 @@ class VehicleCatalogController extends Controller
             'max_price.min' => 'El precio máximo no puede ser negativo.',
             'max_price.gte' => 'El precio máximo debe ser igual o superior al precio mínimo.',
         ]));
-        $filters['start_date'] = $filters['start_date'] ?: $today;
+        $filters['start_date'] = $filters['start_date'] ?: $calendar['earliestPickup'];
         $filters['end_date'] = $filters['end_date'] ?: $filters['start_date'];
         $filters['pickup_location'] = $filters['pickup_location'] ?: 'Limache';
         $hasSearched = $request->filled('start_date') && $request->filled('end_date');
@@ -111,7 +112,7 @@ class VehicleCatalogController extends Controller
 
         return Inertia::render('Vehicles', [
             'vehicles' => $vehicles,
-            'filters' => $filters, 'today' => $today,
+            'filters' => $filters, ...$calendar,
             'hasSearched' => $hasSearched,
             'filterOptions' => [
                 'transmissions' => DB::table('vehicle_versions')->join('vehicles', 'vehicles.vehicle_version_id', '=', 'vehicle_versions.id')
@@ -152,6 +153,22 @@ class VehicleCatalogController extends Controller
             'submitUrl' => $request->fullUrl(), 'resultsUrl' => ReservationRequestController::catalogUrl($request, $period),
             'days' => max(1, (int) Carbon::parse($period['start_date'])->diffInDays(Carbon::parse($period['end_date']))),
         ]);
+    }
+
+    /**
+     * Today, the first date with a pickup slot left and the current time, all in the business timezone.
+     *
+     * @return array{today: string, earliestPickup: string, businessTime: string}
+     */
+    private function businessCalendar(): array
+    {
+        $now = now(config('app.business_timezone'));
+
+        return [
+            'today' => $now->toDateString(),
+            'earliestPickup' => RentalPeriod::nextPickupDate($now) ?? $now->toDateString(),
+            'businessTime' => $now->format('H:i'),
+        ];
     }
 
     private function serializeVehicle(Vehicle $vehicle): array

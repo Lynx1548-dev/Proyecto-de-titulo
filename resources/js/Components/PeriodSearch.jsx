@@ -20,15 +20,17 @@ export function FieldError({ field, errors }) {
 }
 
 /** Period search shared by Inicio and «Cambiar fechas»; submits the catalog GET with the applied filters. */
-function PeriodSearch({ id, filters, today, initialErrors = {}, onSearched, onCancel }) {
+function PeriodSearch({ id, filters, today, earliestPickup = today, businessTime = '', initialErrors = {}, onSearched, onCancel }) {
   const { data, setData, get, transform, processing, errors, setError, clearErrors } = useForm(filters);
+  // The server rejects a pickup that is not in the future, so today's past slots can't be chosen.
+  const pickupHasPassed = (date, time) => date === today && time <= businessTime;
   // A directly opened URL that fails validation redirects here with errors useForm never received; later searches set their own.
   useEffect(() => {
     setError(initialErrors);
   }, []);
   const updatePeriod = (changes) => {
     const period = { ...data, ...changes };
-    if (period.start_time && !timeOptionsFor(period.start_date, true).includes(period.start_time)) period.start_time = '';
+    if (period.start_time && (pickupHasPassed(period.start_date, period.start_time) || !timeOptionsFor(period.start_date, true).includes(period.start_time))) period.start_time = '';
     if (period.end_time && !timeOptionsFor(period.end_date, false).includes(period.end_time)) period.end_time = '';
     if (period.start_date && period.start_date === period.end_date && period.start_time && period.end_time <= period.start_time) {
       period.end_time = '';
@@ -83,14 +85,14 @@ function PeriodSearch({ id, filters, today, initialErrors = {}, onSearched, onCa
           <div className="clear-both grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="pickup-date" className="mb-1.5 block font-medium text-slate-800">Fecha de retiro</label>
-              <input id="pickup-date" {...errorAttributes('start_date')} type="date" required value={data.start_date} min={today} onChange={changeStartDate} {...datePickerProps} />
+              <input id="pickup-date" {...errorAttributes('start_date')} type="date" required value={data.start_date} min={earliestPickup} onChange={changeStartDate} {...datePickerProps} />
               <FieldError field="start_date" errors={errors} />
             </div>
             <div>
               <label htmlFor="pickup-time" className="mb-1.5 block font-medium text-slate-800">Hora de retiro</label>
               <select id="pickup-time" {...errorAttributes('start_time', isSundayPickup && 'pickup-time-notice')} required value={data.start_time || ''} onChange={(event) => updatePeriod({ start_time: event.target.value })} className={fieldClass}>
                 <option value="">Selecciona una hora</option>
-                {pickupTimes.map((time) => <option key={time} value={time}>{time}</option>)}
+                {pickupTimes.map((time) => <option key={time} value={time} disabled={pickupHasPassed(data.start_date, time)}>{time}</option>)}
               </select>
               {isSundayPickup && <p id="pickup-time-notice" role="alert" className="mt-1.5 text-sm font-medium text-red-700">No se permiten retiros los domingos.</p>}
               <FieldError field="start_time" errors={errors} />
@@ -102,7 +104,7 @@ function PeriodSearch({ id, filters, today, initialErrors = {}, onSearched, onCa
           <div className="clear-both grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="return-date" className="mb-1.5 block font-medium text-slate-800">Fecha de devolución</label>
-              <input id="return-date" {...errorAttributes('end_date')} type="date" required value={data.end_date} min={data.start_date || today} onChange={(event) => updatePeriod({ end_date: event.target.value })} {...datePickerProps} />
+              <input id="return-date" {...errorAttributes('end_date')} type="date" required value={data.end_date} min={data.start_date || earliestPickup} onChange={(event) => updatePeriod({ end_date: event.target.value })} {...datePickerProps} />
               <FieldError field="end_date" errors={errors} />
             </div>
             <div>

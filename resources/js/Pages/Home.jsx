@@ -3,7 +3,7 @@ import Navbar from '../Components/Navbar';
 import PeriodSearch from '../Components/PeriodSearch';
 import FlashMessages from '../Components/FlashMessages';
 
-function Home({ filters, today }) {
+function Home({ filters, today, earliestPickup, businessTime }) {
   const { errors } = usePage().props;
   return (
     <>
@@ -21,7 +21,7 @@ function Home({ filters, today }) {
         <div className="mx-auto -mt-20 max-w-6xl px-4 sm:px-6">
           <FlashMessages />
           <h2 className="sr-only">Buscar vehículos</h2>
-          <PeriodSearch filters={filters} today={today} initialErrors={errors} />
+          <PeriodSearch filters={filters} today={today} earliestPickup={earliestPickup} businessTime={businessTime} initialErrors={errors} />
           <p className="mt-6 text-slate-700">
             ¿Dudas sobre horarios o sobre qué pasa después de enviar una solicitud? Revisa la <Link href="/ayuda" className="font-semibold text-blue-800 underline underline-offset-4">Ayuda</Link>.
           </p>

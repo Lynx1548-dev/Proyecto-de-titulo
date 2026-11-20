@@ -12,7 +12,7 @@ export function formatDay(value) {
   return new Intl.DateTimeFormat('es-CL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`));
 }
 
-function Vehicles({ vehicles, filters, filterOptions, today, hasSearched }) {
+function Vehicles({ vehicles, filters, filterOptions, today, earliestPickup, businessTime, hasSearched }) {
   const { errors } = usePage().props;
   const { url } = usePage();
   const hasPeriodErrors = periodFields.some((field) => errors[field]);
@@ -87,7 +87,7 @@ function Vehicles({ vehicles, filters, filterOptions, today, hasSearched }) {
               </section>
               {isEditingPeriod && (
                 <div className="mb-8">
-                  <PeriodSearch id="period-search" filters={filters} today={today} initialErrors={errors} onSearched={closePeriodSearch} onCancel={closePeriodSearch} />
+                  <PeriodSearch id="period-search" filters={filters} today={today} earliestPickup={earliestPickup} businessTime={businessTime} initialErrors={errors} onSearched={closePeriodSearch} onCancel={closePeriodSearch} />
                 </div>
               )}
               <FilterCard filters={filters} options={filterOptions} initialErrors={errors} />
@@ -99,7 +99,7 @@ function Vehicles({ vehicles, filters, filterOptions, today, hasSearched }) {
               <p className="mb-6 max-w-2xl text-slate-700">
                 Para mostrar los vehículos disponibles necesitamos la fecha y la hora de retiro y la fecha y la hora de devolución. Después podrás filtrar por tipo, transmisión y precio diario.
               </p>
-              <PeriodSearch filters={filters} today={today} initialErrors={errors} />
+              <PeriodSearch filters={filters} today={today} earliestPickup={earliestPickup} businessTime={businessTime} initialErrors={errors} />
             </section>
           )}
         </div>
