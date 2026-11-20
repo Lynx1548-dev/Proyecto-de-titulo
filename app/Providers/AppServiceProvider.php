@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\Brand;
 use App\Models\Customer;
 use App\Models\CustomerObservation;
 use App\Models\Maintenance;
@@ -9,6 +10,9 @@ use App\Models\Rental;
 use App\Models\ReservationRequest;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Models\VehicleCategory;
+use App\Models\VehicleModel;
+use App\Models\VehicleVersion;
 use App\Observers\ActivityObserver;
 use App\Services\ActivityRecorder;
 use App\Services\SessionRevoker;
@@ -37,7 +41,8 @@ class AppServiceProvider extends ServiceProvider
     {
         Vite::prefetch(concurrency: 3);
 
-        foreach ([User::class, Customer::class, CustomerObservation::class, Vehicle::class, ReservationRequest::class, Rental::class, Maintenance::class] as $model) {
+        foreach ([User::class, Customer::class, CustomerObservation::class, Vehicle::class, ReservationRequest::class, Rental::class, Maintenance::class,
+            Brand::class, VehicleCategory::class, VehicleModel::class, VehicleVersion::class] as $model) {
             $model::observe(ActivityObserver::class);
         }
 

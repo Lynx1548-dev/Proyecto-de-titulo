@@ -163,7 +163,7 @@ class ActivityLogTest extends TestCase
         app(VehicleMaintenance::class)->schedule($administrator->id, ['vehicle_id' => $vehicle->id, 'title' => 'Revisión', 'due_on' => '2026-10-10']);
         CustomerObservation::create(['customer_id' => $rental->customer_id, 'user_id' => $administrator->id, 'title' => 'Observación', 'description' => 'Contenido privado']);
 
-        $this->assertSame(['Customer', 'CustomerObservation', 'Maintenance', 'Rental', 'ReservationRequest', 'User', 'Vehicle'], ActivityLog::query()->where('action', 'created')->pluck('subject_type')->unique()->sort()->values()->all());
+        $this->assertSame(['Brand', 'Customer', 'CustomerObservation', 'Maintenance', 'Rental', 'ReservationRequest', 'User', 'Vehicle', 'VehicleCategory', 'VehicleModel', 'VehicleVersion'], ActivityLog::query()->where('action', 'created')->pluck('subject_type')->unique()->sort()->values()->all());
         $this->assertDatabaseHas('activity_logs', ['actor_id' => $administrator->id, 'actor_id_at_event' => $administrator->id, 'action' => 'updated', 'subject_type' => 'ReservationRequest', 'subject_id' => $request->id]);
         $this->assertStringNotContainsString('Contenido privado', ActivityLog::all()->toJson());
     }
