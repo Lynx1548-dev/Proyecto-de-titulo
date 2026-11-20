@@ -10,7 +10,7 @@ function CarCard({ requestUrl, marca, modelo, tipo, anio, combustible, transmisi
     { icon: Settings2, label: transmision },
     { icon: Fuel, label: combustible },
     { icon: Users, label: `${pasajeros} pasajeros` },
-    { icon: Luggage, label: maletas == null ? "Maletas sin especificar" : `${maletas} ${Number(maletas) === 1 ? "maleta" : "maletas"}` },
+    ...(maletas == null ? [] : [{ icon: Luggage, label: `${maletas} ${Number(maletas) === 1 ? "maleta" : "maletas"}` }]),
   ];
 
   return (
