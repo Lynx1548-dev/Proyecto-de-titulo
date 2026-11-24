@@ -8,6 +8,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
@@ -114,6 +115,7 @@ class VehicleCatalogController extends Controller
             'vehicles' => $vehicles,
             'filters' => $filters, ...$calendar,
             'hasSearched' => $hasSearched,
+            'fleet' => $hasSearched ? [] : $this->fleetByCategory(),
             'filterOptions' => [
                 'transmissions' => DB::table('vehicle_versions')->join('vehicles', 'vehicles.vehicle_version_id', '=', 'vehicle_versions.id')
                     ->where('vehicles.is_active', true)->distinct()->orderBy('transmission')->pluck('transmission'),
@@ -169,6 +171,27 @@ class VehicleCatalogController extends Controller
             'earliestPickup' => RentalPeriod::nextPickupDate($now) ?? $now->toDateString(),
             'businessTime' => $now->format('H:i'),
         ];
+    }
+
+    /**
+     * Active fleet grouped by category, one entry per version priced from its cheapest unit.
+     *
+     * @return list<array{categoria: string, vehiculos: list<array<string, mixed>>}>
+     */
+    private function fleetByCategory(): array
+    {
+        return Vehicle::query()->where('is_active', true)
+            ->with(['vehicleVersion.vehicleModel.brand', 'vehicleVersion.vehicleModel.vehicleCategory'])
+            ->orderBy('daily_rate')->orderBy('id')->get()
+            ->unique('vehicle_version_id')
+            ->groupBy(fn (Vehicle $vehicle): string => $vehicle->vehicleVersion?->vehicleModel?->vehicleCategory?->name ?? 'Otros')
+            ->sortKeys()
+            ->map(fn (Collection $vehicles, string $category): array => [
+                'categoria' => $category,
+                'vehiculos' => $vehicles->map(fn (Vehicle $vehicle): array => Arr::only($this->serializeVehicle($vehicle), ['id', 'marca', 'modelo', 'transmision', 'combustible', 'pasajeros', 'maletas', 'precio', 'imagen'])
+                    + ['version' => $vehicle->vehicleVersion?->name])->values()->all(),
+            ])
+            ->values()->all();
     }
 
     private function serializeVehicle(Vehicle $vehicle): array

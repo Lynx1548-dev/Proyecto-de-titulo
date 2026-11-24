@@ -610,6 +610,21 @@ class VehicleCatalogTest extends TestCase
             ->where('vehicles.current_page', 1)->has('vehicles.data', 1));
     }
 
+    public function test_catalog_without_a_search_lists_the_active_fleet_by_category_from_the_cheapest_unit(): void
+    {
+        $this->vehicle('SUV')->update(['daily_rate' => 52000]);
+        $cheapest = $this->vehicle('SUV');
+        $citycar = $this->vehicle('Citycar', 'Manual');
+        $this->vehicle('Van', 'Manual', false);
+
+        $this->get('/vehiculos')->assertOk()->assertInertia(fn (Assert $page) => $page->where('hasSearched', false)
+            ->where('fleet', [
+                ['categoria' => 'Citycar', 'vehiculos' => [['id' => $citycar->id, 'marca' => 'Toyota', 'modelo' => 'Modelo Citycar', 'transmision' => 'Manual', 'combustible' => 'Gasolina', 'pasajeros' => 5, 'maletas' => null, 'precio' => 45000, 'imagen' => null, 'version' => 'Manual']]],
+                ['categoria' => 'SUV', 'vehiculos' => [['id' => $cheapest->id, 'marca' => 'Toyota', 'modelo' => 'Modelo SUV', 'transmision' => 'Automática', 'combustible' => 'Gasolina', 'pasajeros' => 5, 'maletas' => null, 'precio' => 45000, 'imagen' => null, 'version' => 'Automática']]],
+            ]));
+        $this->get('/vehiculos?start_date=2026-10-02&end_date=2026-10-06&start_time=09:00&end_time=18:00')->assertInertia(fn (Assert $page) => $page->where('fleet', []));
+    }
+
     public function test_pages_without_a_search_are_not_adjusted(): void
     {
         $this->get(route('vehicles', ['page' => 2]))->assertOk()->assertInertia(fn (Assert $page) => $page->where('hasSearched', false));

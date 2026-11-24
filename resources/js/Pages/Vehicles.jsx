@@ -4,6 +4,7 @@ import Navbar from '../Components/Navbar';
 import PeriodSearch from '../Components/PeriodSearch';
 import FilterCard from '../Components/FilterCard';
 import FleetCatalog from '../Components/FleetCatalog';
+import FleetOverview from '../Components/FleetOverview';
 import FlashMessages from '../Components/FlashMessages';
 
 const periodFields = ['pickup_location', 'start_date', 'end_date', 'start_time', 'end_time'];
@@ -12,22 +13,12 @@ export function formatDay(value) {
   return new Intl.DateTimeFormat('es-CL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`));
 }
 
-function Vehicles({ vehicles, filters, filterOptions, today, earliestPickup, businessTime, hasSearched }) {
+function Vehicles({ vehicles, fleet, filters, filterOptions, today, earliestPickup, businessTime, hasSearched }) {
   const { errors } = usePage().props;
-  const { url } = usePage();
   const hasPeriodErrors = periodFields.some((field) => errors[field]);
   const [isEditingPeriod, setIsEditingPeriod] = useState(hasPeriodErrors);
   const [isLoading, setIsLoading] = useState(false);
   const changeDatesButton = useRef(null);
-
-  // Lets the navbar's «Vehículos» link return to this exact page, filters included.
-  useEffect(() => {
-    try {
-      if (hasSearched) window.sessionStorage.setItem('lastResultsUrl', url);
-    } catch {
-      // Without storage the navbar link opens the empty catalog.
-    }
-  }, [url, hasSearched]);
 
   // Results are dimmed while a search, filter or page change is loading.
   useEffect(() => {
@@ -94,13 +85,7 @@ function Vehicles({ vehicles, filters, filterOptions, today, earliestPickup, bus
               <FleetCatalog vehicles={vehicles} isLoading={isLoading} />
             </>
           ) : (
-            <section aria-labelledby="missing-search-title">
-              <h2 id="missing-search-title" className="mb-2 text-xl font-bold text-slate-900">Primero indica cuándo necesitas el vehículo</h2>
-              <p className="mb-6 max-w-2xl text-slate-700">
-                Para mostrar los vehículos disponibles necesitamos la fecha y la hora de retiro y la fecha y la hora de devolución. Después podrás filtrar por tipo, transmisión y precio diario.
-              </p>
-              <PeriodSearch filters={filters} today={today} earliestPickup={earliestPickup} businessTime={businessTime} initialErrors={errors} />
-            </section>
+            <FleetOverview fleet={fleet} />
           )}
         </div>
       </main>

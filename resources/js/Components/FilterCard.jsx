@@ -3,6 +3,8 @@ import { useForm } from '@inertiajs/react';
 import { FieldError, fieldClass } from './PeriodSearch';
 
 const filterFields = ['transmission', 'category', 'min_price', 'max_price'];
+// Number inputs without the browser's spinner arrows.
+const priceClass = `${fieldClass} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`;
 
 /** Vehicle filters for the current search: a bar above the results on desktop, behind «Filtros» on mobile. */
 function FilterCard({ filters, options, initialErrors = {} }) {
@@ -53,17 +55,21 @@ function FilterCard({ filters, options, initialErrors = {} }) {
         </div>
         <div>
           <label htmlFor="min-price" className={labelClass}>Precio diario mínimo (CLP)</label>
-          <input id="min-price" {...errorAttributes('min_price')} type="number" inputMode="numeric" min="0" step="1" value={data.min_price ?? ''} onChange={(event) => { setData('min_price', event.target.value); clearErrors('min_price', 'max_price'); }} className={fieldClass} />
+          <input id="min-price" {...errorAttributes('min_price')} type="number" inputMode="numeric" min="0" step="1" value={data.min_price ?? ''} onChange={(event) => { setData('min_price', event.target.value); clearErrors('min_price', 'max_price'); }} className={priceClass} />
           <FieldError field="min_price" errors={errors} />
         </div>
         <div>
           <label htmlFor="max-price" className={labelClass}>Precio diario máximo (CLP)</label>
-          <input id="max-price" {...errorAttributes('max_price')} type="number" inputMode="numeric" min="0" step="1" value={data.max_price ?? ''} onChange={(event) => { setData('max_price', event.target.value); clearErrors('max_price'); }} className={fieldClass} />
+          <input id="max-price" {...errorAttributes('max_price')} type="number" inputMode="numeric" min="0" step="1" value={data.max_price ?? ''} onChange={(event) => { setData('max_price', event.target.value); clearErrors('max_price'); }} className={priceClass} />
           <FieldError field="max_price" errors={errors} />
         </div>
-        <button type="submit" disabled={processing} className="min-h-11 rounded-lg bg-blue-700 px-5 font-semibold text-white hover:bg-blue-800 active:bg-blue-900 disabled:opacity-70 md:col-span-2 lg:col-span-1 lg:mt-[1.875rem]">
-          {processing ? 'Aplicando…' : 'Aplicar filtros'}
-        </button>
+        <div className="md:col-span-2 lg:col-span-1">
+          {/* Same height as a field label, so the button lines up with the inputs on one row. */}
+          <span aria-hidden="true" className={`${labelClass} max-lg:hidden`}>&nbsp;</span>
+          <button type="submit" disabled={processing} className="min-h-11 w-full rounded-lg bg-blue-700 px-5 font-semibold text-white hover:bg-blue-800 active:bg-blue-900 disabled:opacity-70">
+            {processing ? 'Aplicando…' : 'Aplicar filtros'}
+          </button>
+        </div>
       </form>
     </section>
   );

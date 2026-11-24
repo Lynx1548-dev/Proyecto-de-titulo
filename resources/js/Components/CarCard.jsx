@@ -5,7 +5,7 @@ export function formatClp(value) {
   return `$${Number(value).toLocaleString("es-CL")}`;
 }
 
-function CarCard({ requestUrl, marca, modelo, tipo, anio, combustible, transmision, pasajeros, maletas, precio, imagen }) {
+export function VehicleFeatures({ transmision, combustible, pasajeros, maletas, className }) {
   const features = [
     { icon: Settings2, label: transmision },
     { icon: Fuel, label: combustible },
@@ -13,6 +13,19 @@ function CarCard({ requestUrl, marca, modelo, tipo, anio, combustible, transmisi
     ...(maletas == null ? [] : [{ icon: Luggage, label: `${maletas} ${Number(maletas) === 1 ? "maleta" : "maletas"}` }]),
   ];
 
+  return (
+    <ul className={`text-sm text-slate-700 ${className}`}>
+      {features.map(({ icon: Icon, label }) => (
+        <li key={label} className="flex items-center gap-2">
+          <Icon size={16} className="shrink-0 text-blue-700" aria-hidden="true" />
+          <span>{label}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CarCard({ requestUrl, marca, modelo, tipo, anio, combustible, transmision, pasajeros, maletas, precio, imagen }) {
   return (
     <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
       {imagen ? (
@@ -25,14 +38,7 @@ function CarCard({ requestUrl, marca, modelo, tipo, anio, combustible, transmisi
         <p className="text-sm font-medium text-slate-700">{marca} · {tipo} · {anio}</p>
         <h3 className="text-2xl font-bold tracking-tight text-slate-900">{modelo}</h3>
 
-        <ul className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm text-slate-700">
-          {features.map(({ icon: Icon, label }) => (
-            <li key={label} className="flex items-center gap-2">
-              <Icon size={16} className="shrink-0 text-blue-700" aria-hidden="true" />
-              <span>{label}</span>
-            </li>
-          ))}
-        </ul>
+        <VehicleFeatures transmision={transmision} combustible={combustible} pasajeros={pasajeros} maletas={maletas} className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2" />
 
         <div className="mt-auto pt-5">
           <p className="text-sm text-slate-700">Tarifa diaria</p>
