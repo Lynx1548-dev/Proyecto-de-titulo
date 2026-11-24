@@ -165,6 +165,8 @@ class ActivityLogTest extends TestCase
 
         $this->assertSame(['Brand', 'Customer', 'CustomerObservation', 'Maintenance', 'Rental', 'ReservationRequest', 'User', 'Vehicle', 'VehicleCategory', 'VehicleModel', 'VehicleVersion'], ActivityLog::query()->where('action', 'created')->pluck('subject_type')->unique()->sort()->values()->all());
         $this->assertDatabaseHas('activity_logs', ['actor_id' => $administrator->id, 'actor_id_at_event' => $administrator->id, 'action' => 'updated', 'subject_type' => 'ReservationRequest', 'subject_id' => $request->id]);
+        Livewire::test(ManageActivityLogs::class)->filterTable('subject_type', 'ReservationRequest')->filterTable('action', 'updated')
+            ->assertSee(['Origen de resolución', 'Fecha de resolución', 'Resuelta por', 'Estado'])->assertDontSee('resolution_source');
         $this->assertStringNotContainsString('Contenido privado', ActivityLog::all()->toJson());
     }
 

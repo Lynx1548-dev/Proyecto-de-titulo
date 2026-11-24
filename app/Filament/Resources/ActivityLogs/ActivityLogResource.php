@@ -71,7 +71,7 @@ class ActivityLogResource extends Resource
                 TextColumn::make('action')->label('Acción')->formatStateUsing(fn (string $state): string => static::actions()[$state] ?? $state),
                 TextColumn::make('subject_type')->label('Tipo de registro')->formatStateUsing(fn (?string $state): string => static::subjects()[$state] ?? 'Acceso'),
                 TextColumn::make('subject_id')->label('ID del registro'),
-                TextColumn::make('changed_fields')->label('Campos modificados')->listWithLineBreaks()->placeholder('—'),
+                TextColumn::make('changed_fields')->label('Campos modificados')->formatStateUsing(fn (string $state): string => static::fields()[$state] ?? $state)->listWithLineBreaks()->placeholder('—'),
             ])
             ->filters([
                 SelectFilter::make('action')->label('Acción')->options(static::actions()),
@@ -95,6 +95,26 @@ class ActivityLogResource extends Resource
         return ['User' => 'Personal', 'Vehicle' => 'Vehículo', 'ReservationRequest' => 'Solicitud', 'Rental' => 'Arriendo',
             'Maintenance' => 'Mantención', 'Customer' => 'Cliente', 'CustomerObservation' => 'Observación',
             'Brand' => 'Marca', 'VehicleCategory' => 'Categoría', 'VehicleModel' => 'Modelo', 'VehicleVersion' => 'Versión'];
+    }
+
+    /** @return array<string, string> */
+    private static function fields(): array
+    {
+        return ['vehicle_version_id' => 'Versión', 'year' => 'Año', 'license_plate' => 'Patente', 'color' => 'Color', 'odometer_km' => 'Kilometraje',
+            'daily_rate' => 'Tarifa diaria', 'is_active' => 'Estado', 'image' => 'Imagen', 'vehicle_id' => 'Vehículo',
+            'contact_first_name' => 'Nombre', 'contact_last_name' => 'Apellido', 'contact_rut' => 'RUT', 'contact_email' => 'Correo electrónico',
+            'contact_phone' => 'Teléfono', 'contact_address' => 'Dirección', 'start_date' => 'Fecha de retiro', 'end_date' => 'Fecha de devolución',
+            'start_time' => 'Hora de retiro pactada', 'end_time' => 'Hora de devolución pactada', 'status' => 'Estado',
+            'resolved_by_user_id' => 'Resuelta por', 'resolved_at' => 'Fecha de resolución', 'resolution_source' => 'Origen de resolución',
+            'rejection_reason' => 'Motivo de rechazo', 'reservation_request_id' => 'Solicitud', 'customer_id' => 'Cliente',
+            'created_by_user_id' => 'Registrado por', 'cancelled_by_user_id' => 'Cancelado por', 'agreed_daily_rate' => 'Tarifa diaria',
+            'discount' => 'Descuento', 'delivered_at' => 'Entrega real', 'returned_at' => 'Finalizado el', 'cancellation_reason' => 'Motivo de cancelación',
+            'cancelled_at' => 'Cancelado el', 'user_id' => 'Registrado por', 'title' => 'Título', 'description' => 'Descripción',
+            'due_on' => 'Fecha programada', 'blocked_from' => 'Bloqueado desde', 'blocked_until' => 'Bloqueado hasta', 'started_at' => 'Inicio',
+            'completed_at' => 'Finalización', 'rut' => 'RUT', 'first_name' => 'Nombre', 'last_name' => 'Apellido', 'email' => 'Correo electrónico',
+            'phone' => 'Teléfono', 'address' => 'Dirección', 'name' => 'Nombre', 'brand_id' => 'Marca', 'vehicle_category_id' => 'Categoría',
+            'vehicle_model_id' => 'Modelo', 'transmission' => 'Transmisión', 'fuel_type' => 'Combustible', 'passenger_capacity' => 'Pasajeros',
+            'luggage_capacity' => 'Equipaje', 'password' => 'Contraseña', 'role' => 'Cargo', 'email_verified_at' => 'Verificación de correo'];
     }
 
     public static function getPages(): array
